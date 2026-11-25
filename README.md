@@ -1,3 +1,128 @@
 # leap
 
-Exact batched stochastic simulation of chemical reaction networks (work in progress).
+`leap` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
+from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
+$\Theta(\sqrt{n})$ reactions at a time instead of one, where $n$ is the scale of the molecular counts.
+The time-critical parts are written in Rust; the Python interface is the same as that of
+[batss](https://github.com/UC-Davis-molecular-computing/batss).
+
+```python
+from leap import species, Simulation
+
+r, f = species('R F')
+lotka_volterra = [
+    r >> 2*r,
+    r + f >> 2*f,
+    f >> None,
+]
+n = 10 ** 9
+sim = Simulation({r: n // 2, f: n // 2}, lotka_volterra, seed=0)
+sim.run(10.0, 0.02)      # ~3*10^10 reactions, in well under a second
+sim.history.plot()
+```
+
+<!-- PERFORMANCE -->
+
+## How it works
+
+Each reaction's propensity is bounded above and below by constants $l_r \le a_r(x) \le u_r$ valid for
+every configuration $x$ reachable within the next $L$ reactions. Think of a Poisson clock ticking at
+rate $U = \sum_r u_r$. Each tick is, with constant probability $l_r/U$, a *guaranteed* occurrence of
+reaction $r$, and otherwise an *exceptional* tick whose outcome (some reaction, or nothing) depends on
+the current configuration. This is ordinary Poisson thinning, so it reproduces Gillespie kinetics
+exactly. Because the guaranteed probabilities do not depend on the configuration:
+
+* the number of guaranteed reactions before the first exceptional tick is **geometric**,
+* their reaction counts are **one multinomial** sample (their order never matters),
+* the elapsed time is **one Erlang** (gamma) sample,
+* the single exceptional tick is then resolved in the configuration where it occurs.
+
+A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
+with $L = \Theta(\sqrt N)$ it contains $\Theta(\sqrt N)$ of them. Stopping at an exact time (e.g. to
+record the history) needs no rejection sampling: given the time of the last tick, the earlier ticks are
+uniformly distributed, so the number before the stopping time is binomial.
+
+Unlike batss, leap does not transform the CRN, so there are no filler species, no passive reactions, no
+collision sampling, and no hypoexponential distributions — and no `f128` or other extended-precision
+arithmetic: differences of propensities are computed by a telescoping sum with no subtractive
+cancellation, so plain `f64` suffices and leap builds on stable Rust. See [ALGORITHM.md](ALGORITHM.md)
+for the precise algorithm, the argument that it is exact, the numerics, and the complexity analysis.
+
+## Usage
+
+The interface is the same as batss's (see the
+[batss README](https://github.com/UC-Davis-molecular-computing/batss#readme) for a longer tour);
+code written for batss typically runs unchanged with `from leap import ...`.
+
+* **Species and reactions.** `species('A B C')` returns one `Specie` per name. `>>` separates reactants
+  from products, `+` combines species, `2*a` is a stoichiometric coefficient, `None` means no products
+  (or no reactants), `|` makes a reaction reversible, `.k(...)` sets the (forward) rate constant (default 1)
+  and `.r(...)` the reverse one. `print(sim.reactions)` shows how they were parsed.
+* **Rate constants** use the mass-action convention with volume: a reaction with $o$ reactants has its
+  rate constant divided by `volume ** (o-1)`, and `volume` defaults to the total initial count $n$, which
+  keeps the time scale independent of $n$. The propensity of e.g. $2A + B \to \cdots$ with rate constant
+  $k$ is $\frac{k}{V^2} \#A(\#A-1)\#B$ (the same convention as batss and rebop).
+* **`Simulation(init_config, reactions, seed=None, volume=None, time_units=None)`**, then
+  **`sim.run(run_until, history_interval)`**. `run_until` is an amount of time, or a function of the
+  configuration dict that returns `True` when the run should stop, or `None` to run until no reaction is
+  possible. `history_interval` may be a function of the current time.
+* **`sim.history`** is a pandas `DataFrame` of the recorded configurations, indexed by time.
+  `sim.config_dict`, `sim.config_array`, `sim.time`, `sim.reset()`, `sim.set_config(...)`.
+* **`sim.sample_future_configuration(time, num_samples)`** returns a `DataFrame` of independent samples
+  of the configuration `time` units in the future (computed in Rust; the simulation itself is unchanged).
+* **Snapshots** (`leap.snapshot.StatePlotter`, `HistoryPlotter`, `TimeUpdate`) and `sim.snapshot_slider()`
+  work as in batss.
+* **`sim.stats`** reports the work done: batches, reactions, exceptional ticks, and so on.
+
+### Differences from batss
+
+* leap simulates CRNs only (batss's legacy population-protocol rule formats are not accepted).
+* With a seed, a run is exactly reproducible.
+* `sim.run(t)` always advances exactly `t` time units, even if the configuration becomes silent
+  (it then stays as it is); `sim.run()` stops at the time of the last reaction.
+* There are no passive reactions, so there is no `active_fractions`; `sim.stats` reports leap's own
+  counters instead. `simulator_method` may be `'leap'` (default; `'crn'` is a synonym) or
+  `'gillespie'` (Gillespie's direct method, one reaction at a time, mainly as a reference).
+* `sample_future_configuration` leaves the simulation's configuration unchanged, and
+  `sample_silence_time` is implemented.
+* Some CRNs that batss cannot simulate work fine, e.g. $2A \to \emptyset$.
+* Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, the expected
+  number of exceptional ticks per batch that the batch-length controller aims for),
+  `max_batch_length`, and `batch_length` (a fixed batch length, for testing).
+
+## Examples and benchmarks
+
+* [`examples/crn_examples.ipynb`](examples/crn_examples.ipynb): the five benchmark CRNs of the batss
+  paper (Lotka-Volterra, dimerization, Rössler-Willamowski, Oregonator, Brusselator), how the batch size
+  grows with $n$, and a check of the simulated distribution against the exact one.
+* [`benchmark/benchmark.ipynb`](benchmark/benchmark.ipynb): run time of leap vs batss vs rebop on those
+  CRNs, from $n = 10^2$ to $10^{10}$ (`python benchmark/run_benchmarks.py` regenerates the data).
+
+## Installation
+
+leap is not on PyPI. To build it from source you need a stable [Rust toolchain](https://rustup.rs/)
+and [maturin](https://www.maturin.rs/):
+
+```
+pip install maturin
+pip install .            # or, for development: maturin develop --release
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development notes (building, tests, benchmarks).
+
+## Testing
+
+```
+python -m pytest tests            # or: python -m unittest discover -s tests -t .
+cargo test --no-default-features  # Rust unit tests (no Python needed)
+```
+
+`tests/test_exactness.py` checks that leap samples from the exact distribution: for a dozen CRNs
+(first- to third-order reactions, reversible reactions, catalysts, open and closed systems) it compares
+the distribution of the configuration at a fixed time with the exact distribution (closed forms, or the
+chemical master equation solved by a matrix exponential) using chi-square tests. Every CRN is run under
+settings that force each branch of the algorithm (adaptive and fixed batch lengths from 2 to
+$10^4$, many intermediate stops), and against an independent Gillespie implementation (rebop).
+[`scripts/mutation_test.py`](scripts/mutation_test.py) checks that these tests catch deliberately
+introduced subtle bugs (e.g. a clock running 2% fast, bounds valid for one reaction too few, an
+off-by-one in a tick count): every mutant is caught.
