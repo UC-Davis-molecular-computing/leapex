@@ -1,5 +1,7 @@
 # leap
 
+`leap` is a Python package implementing a very fast simulation algorithm for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
+
 `leap` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
 from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
 $\Theta(\sqrt{n})$ reactions at a time instead of one, where $n$ is the scale of the molecular counts.
@@ -9,15 +11,15 @@ The time-critical parts are written in Rust; the Python interface is the same as
 ```python
 from leap import species, Simulation
 
-r, f = species('R F')
+r, f = species("R F")
 lotka_volterra = [
-    r >> 2*r,
-    r + f >> 2*f,
+    r >> 2 * r,
+    r + f >> 2 * f,
     f >> None,
 ]
-n = 10 ** 9
+n = 10**9
 sim = Simulation({r: n // 2, f: n // 2}, lotka_volterra, seed=0)
-sim.run(10.0, 0.02)      # ~3*10^10 reactions, in well under a second
+sim.run(10.0, 0.02)  # ~3*10^10 reactions, in well under a second
 sim.history.plot()
 ```
 
