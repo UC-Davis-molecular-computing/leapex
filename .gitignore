@@ -1,0 +1,30 @@
+# Rust build output (point CARGO_TARGET_DIR outside Dropbox; see CONTRIBUTING.md)
+target/
+**/*.rs.bk
+*.pdb
+
+# compiled extension module installed in-place by `maturin develop`
+python/leap/*.pyd
+python/leap/*.so
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+wheels/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.virtual_documents/
+.venv/
+
+# editors / tools
+.vscode/
+.idea/
+.claude/
+
+# benchmark scratch output (cached results under benchmark/data/ ARE committed)
+benchmark/scratch/

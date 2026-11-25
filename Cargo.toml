@@ -1,0 +1,32 @@
+[package]
+name = "leap"
+# The single source of truth for the package version: pyproject.toml declares
+# `dynamic = ["version"]`, so maturin reads the version from here.
+version = "0.1.0"
+edition = "2021"
+description = "Exact batched stochastic simulation of chemical reaction networks via propensity bounds"
+license = "MIT"
+publish = false
+
+[lib]
+name = "leap_rust"
+# cdylib: the Python extension module. rlib: lets `cargo test` link the pure-Rust core.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The `python` feature compiles the pyo3 bindings (src/python.rs). maturin builds with default
+# features; `cargo test --no-default-features` builds and tests the pure-Rust core without
+# needing a Python interpreter to link against.
+default = ["python"]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.28", features = ["abi3-py310"], optional = true }
+rand = { version = "0.9", features = ["small_rng"] }
+rand_distr = "0.5"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+# pyo3 turns Rust panics into Python exceptions, which requires unwinding.
+panic = "unwind"
