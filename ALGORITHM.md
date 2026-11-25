@@ -90,16 +90,16 @@ retried.
 
 A CRN has species $1, \dots, q$ and reactions $1, \dots, m$. Reaction $r$ consumes $m_{r,s}$ molecules of
 species $s$ (its *reactant multiplicities*), changes the counts by its *net change vector*
-$\nu_r \in \mathbb{Z}^q$ (products minus reactants), has *order* $o_r = \sum_s m_{r,s}$ (the number of
-reactant molecules), and has user rate constant $k_r$. A *configuration* $x \in \mathbb{N}^q$ gives the
+$\nu_r \in ℤ^q$ (products minus reactants), has *order* $o_r = \sum_s m_{r,s}$ (the number of
+reactant molecules), and has user rate constant $k_r$. A *configuration* $x \in ℕ^q$ gives the
 count of every species. With volume $V$ (default: total initial count $n$, as in `batss`), the
 propensity of reaction $r$ in configuration $x$ is
 
 ```math
-a_r(x) = c_r \prod_s x_s^{\underline{m_{r,s}}}, \qquad c_r = \frac{k_r}{V^{o_r-1}},
+a_r(x) = c_r \prod_s (x_s)_{m_{r,s}}, \qquad c_r = \frac{k_r}{V^{o_r-1}},
 ```
 
-where $x^{\underline{m}} = x(x-1)\cdots(x-m+1)$ is the falling factorial. The propensity is the rate at
+where $(x)_m = x(x-1)\cdots(x-m+1)$ is the falling factorial ($(x)_0 = 1$). The propensity is the rate at
 which $r$ occurs: in a short time interval of length $dt$, it occurs with probability about
 $a_r(x) \cdot dt$. The falling factorial counts the ways to pick the reactant molecules one after another (for
 $2A \to \dots$, $x_A$ choices for the first $A$ and $x_A - 1$ for the second), and dividing by
@@ -296,17 +296,17 @@ $t_{\mathrm{end}}$): the guaranteed reactions, plus one more if the batch ends w
 Its expected value is
 
 ```math
-\mathbb{E}[K] = \sum_{j=0}^{L-1} (1-\delta)^j = \frac{1-(1-\delta)^L}{\delta},
+\mathrm{E}[K] = \sum_{j=0}^{L-1} (1-\delta)^j = \frac{1-(1-\delta)^L}{\delta},
 ```
 
 and a batch costs $O(m)$ regardless of $L$ (one geometric, one multinomial over the channels with
 $l_r \gt 0$, one gamma, at most one exceptional ring and one Gillespie step). For large counts,
 $\delta(L) \approx \kappa (L-1)$, where $\kappa = O(1/N)$ (the uncertainty added per reaction of
 look-ahead) depends on the state and $N$ is the scale of the relevant counts. Writing $y = L \delta(L)$
-(the expected number of exceptional rings among $L$ rings), $\mathbb{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
+(the expected number of exceptional rings among $L$ rings), $\mathrm{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
 which is maximized at $y \approx 1.26$ and is flat near its maximum. So we aim for $L \delta(L) \approx c$
 with a tunable target $c$ (`target_exceptions`, default $1$), giving $L = \Theta(\sqrt{N})$ and
-$\mathbb{E}[K] = \Theta(\sqrt{N})$ reactions per $O(m)$ work.
+$\mathrm{E}[K] = \Theta(\sqrt{N})$ reactions per $O(m)$ work.
 
 The controller is multiplicative and cheap: each batch starts from the $L$ suggested by the previous
 batch; after computing the bounds it computes $y = L\delta$; if $y \gt 3c$ the bounds are recomputed with
@@ -314,7 +314,7 @@ $L \leftarrow \max(1, \min(L-1, \lfloor L\sqrt{c/y} \rfloor))$ (this is rare: on
 configuration changes abruptly); the suggestion for the next batch is $L \min(\sqrt{c/y}, 2)$ (or $2L$
 if $y = 0$, e.g. when $D = 0$), clamped to $[1, L_{\max}]$. Since $y$ grows roughly like $L^2$, the
 factor $\sqrt{c/y}$ is the correction that would bring $y$ to $c$ in one step, and the factor 2 limits
-how fast $L$ can grow. The fixed point $y = c$ reaches at least 99% of the value of $\mathbb{E}[K]$ at
+how fast $L$ can grow. The fixed point $y = c$ reaches at least 99% of the value of $\mathrm{E}[K]$ at
 the best $L$ on all five benchmark CRNs, and the iteration contracts locally whenever
 $y \propto L^\alpha$ with $\alpha \lt 4$.
 
@@ -324,14 +324,14 @@ A batch costs several times as much as one Gillespie direct-method step (bounds,
 and a multinomial variate, plus usually an exceptional ring), so when even the best batch yields only a
 few reactions (typically because a species with a large share of the total propensity has a small count,
 as $X_1$ in the troughs of the Oregonator) Gillespie steps are cheaper per reaction. Before each batch,
-leap computes $\mathbb{E}[K] = (1-(1-\delta)^L)/\delta$ from the bounds already in hand, without sampling.
+leap computes $\mathrm{E}[K] = (1-(1-\delta)^L)/\delta$ from the bounds already in hand, without sampling.
 If it is below a threshold $\theta$ (`direct_threshold`, default 5, measured on the benchmark CRNs), leap
 takes a block of 32 Gillespie steps instead, then evaluates the bounds again (which also keeps adapting
-the suggested $L$). It returns to batches when $\mathbb{E}[K]$ exceeds $1.25 \theta$; the gap between the
-two thresholds (*hysteresis*) keeps leap from switching back and forth when $\mathbb{E}[K]$ hovers near
-$\theta$. For long batches the exact evaluation is skipped: since $\mathbb{E}[K] \ge L(1-e^{-y})/y$ and
+the suggested $L$). It returns to batches when $\mathrm{E}[K]$ exceeds $1.25 \theta$; the gap between the
+two thresholds (*hysteresis*) keeps leap from switching back and forth when $\mathrm{E}[K]$ hovers near
+$\theta$. For long batches the exact evaluation is skipped: since $\mathrm{E}[K] \ge L(1-e^{-y})/y$ and
 $y \le 3c$ after the controller, $L \ge 3c\theta/(1-e^{-3c})$ already guarantees
-$\mathbb{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
+$\mathrm{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
 and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leap runs
 the batch algorithm alone.
 
@@ -373,8 +373,8 @@ $n = 2^{50}$ we measured 6.7% too many zeros. In addition its BTPE region 3 trun
 in $(-1, 0)$ to 0 instead of rejecting them (the reference algorithm takes the floor), which roughly
 doubles $\Pr[X=0]$ just above $np = 10$ (measured: $z = +61$ over $10^8$ draws). leap therefore uses a
 copy of that sampler ([`src/binomial.rs`](src/binomial.rs)) with plain-`f64` fixes:
-$(1-p)^n = \exp(n \operatorname{ln1p}(-p))$, and $\ln(f_1/x_1)$, $\ln(z/w)$ computed as
-$\operatorname{ln1p}$ of exact integer differences over $x_1$, $w$; plus the floor in region 3 and a
+$(1-p)^n = \exp(n \cdot \mathrm{ln1p}(-p))$, and $\ln(f_1/x_1)$, $\ln(z/w)$ computed as
+$\mathrm{ln1p}$ of exact integer differences over $x_1$, $w$; plus the floor in region 3 and a
 floating-point range check in region 4 (where upstream can panic on a uniform variate of exactly 0).
 
 **Floating-point invariants the implementation keeps.**
