@@ -78,7 +78,8 @@ which makes exceptional rings more frequent and ends batches sooner. The best co
 expected exceptional ring per batch (§5). It makes $L$, and the number of reactions per batch, grow like
 $\sqrt N$, where $N$ is the scale of the counts that the propensities depend on. When a batch would
 contain only a few reactions, because some count that matters is small, leap takes ordinary Gillespie
-steps instead.
+steps instead. §5 explains how $L$ is chosen, which counts matter, and the exact rule for switching
+to Gillespie steps ("Gillespie steps where batches would be short").
 
 **Why it is exact.** Running a clock faster than any reaction and letting some of its rings do nothing
 is *uniformization*, a standard exact construction for continuous-time Markov chains. Batching changes
