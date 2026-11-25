@@ -3,7 +3,7 @@
 The chemical master equation (CME) of a small CRN is solved by enumerating the reachable states
 (breadth-first, optionally truncated) and applying the matrix exponential of the generator.
 Propensities use the falling-factorial mass-action convention with rate constants divided by
-``volume ** (order - 1)``, computed here from the :class:`leap.crn.Reaction` objects directly
+``volume ** (order - 1)``, computed here from the :class:`leapex.crn.Reaction` objects directly
 (not via leap's own export), so that a bug in either would show up as a disagreement.
 """
 
@@ -18,7 +18,7 @@ import scipy.sparse as sp
 from scipy.sparse.linalg import expm_multiply
 from scipy.stats import binom, chi2, poisson
 
-from leap.crn import Reaction, Specie, replace_reversible_rxns
+from leapex.crn import Reaction, Specie, replace_reversible_rxns
 
 State = tuple[int, ...]
 

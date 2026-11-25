@@ -1,6 +1,6 @@
 # The leap algorithm
 
-This document explains the algorithm implemented by `leap`, first informally and then precisely. It
+This document explains *leap*, the algorithm implemented by the [`leapex`](README.md) package, first informally and then precisely. It
 argues that the algorithm is **exact** (it samples from precisely the same distribution as Gillespie's
 stochastic simulation algorithm), compares it with related exact algorithms, and records the numerical
 and engineering decisions made in the implementation. It is the reference for the Rust core in

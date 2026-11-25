@@ -13,9 +13,9 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from leap import CRN, Reaction, RateConstantUnits, Simulation, avogadro, species, time_trials
-from leap.crn import replace_reversible_rxns
-from leap.leap_rust import LeapSimulator
+from leapex import CRN, Reaction, RateConstantUnits, Simulation, avogadro, species, time_trials
+from leapex.crn import replace_reversible_rxns
+from leapex.leapex_rust import LeapSimulator
 
 
 class TestNotation(unittest.TestCase):
@@ -211,7 +211,7 @@ class TestSimulationInterface(unittest.TestCase):
         import matplotlib
 
         matplotlib.use("Agg")
-        from leap.snapshot import HistoryPlotter, StatePlotter
+        from leapex.snapshot import HistoryPlotter, StatePlotter
 
         sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=1)
         sim.add_snapshot(StatePlotter())
@@ -336,7 +336,7 @@ class TestRunRobustness(unittest.TestCase):
         import matplotlib
 
         matplotlib.use("Agg")
-        from leap.snapshot import HistoryPlotter
+        from leapex.snapshot import HistoryPlotter
 
         n = 200_000
 
@@ -358,7 +358,7 @@ class TestRunRobustness(unittest.TestCase):
         import matplotlib
 
         matplotlib.use("Agg")
-        from leap.snapshot import HistoryPlotter
+        from leapex.snapshot import HistoryPlotter
 
         sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=1)
         sim.add_snapshot(HistoryPlotter(update_time=math.inf))

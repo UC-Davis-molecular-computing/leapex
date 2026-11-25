@@ -8,14 +8,14 @@ that of `batss <https://github.com/UC-Davis-molecular-computing/batss>`_) for ea
 visualization.
 
 Modules:
-    - :mod:`leap.simulation`: Module for simulating chemical reaction networks
-    - :mod:`leap.crn`: Module for expressing chemical reaction networks
-    - :mod:`leap.snapshot`: Module for visualizing species counts during or after simulation
+    - :mod:`leapex.simulation`: Module for simulating chemical reaction networks
+    - :mod:`leapex.crn`: Module for expressing chemical reaction networks
+    - :mod:`leapex.snapshot`: Module for visualizing species counts during or after simulation
 
 Example:
     .. code-block:: python
 
-        from leap import species, Simulation
+        from leapex import species, Simulation
 
         r, f = species('R F')
         lotka_volterra = [r >> 2 * r, r + f >> 2 * f, f >> None]
@@ -28,12 +28,12 @@ Example:
 try:
     from importlib.metadata import version
 
-    __version__ = version("leap")
+    __version__ = version("leapex")
 except Exception:
     __version__ = "0.0.0+unknown"
 
 # Import order matters to avoid circular imports
-from leap.crn import *  # noqa: F401,F403
-from leap.snapshot import *  # noqa: F401,F403
-from leap.simulation import *  # noqa: F401,F403
-from leap.leap_rust import LeapSimulator  # noqa: F401
+from leapex.crn import *  # noqa: F401,F403
+from leapex.snapshot import *  # noqa: F401,F403
+from leapex.simulation import *  # noqa: F401,F403
+from leapex.leapex_rust import LeapSimulator  # noqa: F401

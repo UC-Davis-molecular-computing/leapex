@@ -103,10 +103,10 @@ BACKENDS = ("leap", "batss", "rebop")
 
 
 def leap_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
-    import leap
+    import leapex
 
     rxns, inits = spec.build(leap)
-    return leap.Simulation(inits(n), rxns, seed=seed, volume=n, **kwargs)
+    return leapex.Simulation(inits(n), rxns, seed=seed, volume=n, **kwargs)
 
 
 def batss_simulation(spec: CRNSpec, n: int, seed: int = 1):
@@ -118,13 +118,13 @@ def batss_simulation(spec: CRNSpec, n: int, seed: int = 1):
 
 def rebop_model(spec: CRNSpec, n: int):
     """rebop Gillespie object and initial condition, with rates scaled exactly as in batss's benchmark."""
-    import leap
+    import leapex
     import rebop
 
     rxns, inits = spec.build(leap)
     model = rebop.Gillespie()
     names: set[str] = set()
-    for rxn in leap.replace_reversible_rxns(rxns):
+    for rxn in leapex.replace_reversible_rxns(rxns):
         reactants = [s.name for s in rxn.reactants.species]
         products = [s.name for s in rxn.products.species]
         names.update(reactants)

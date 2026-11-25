@@ -57,7 +57,7 @@ def write_machine_info() -> None:
         f"processor: {cpu_name()} ({os.cpu_count()} logical CPUs)",
         f"python: {platform.python_version()}",
     ]
-    for package in ("leap", "batss", "rebop"):
+    for package in ("leapex", "batss", "rebop"):
         try:
             lines.append(f"{package}: {importlib.metadata.version(package)}")
         except importlib.metadata.PackageNotFoundError:

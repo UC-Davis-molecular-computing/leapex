@@ -2,7 +2,7 @@
 A module for :class:`Snapshot` objects used to visualize the CRN during or after the simulation has run.
 The classes are the same as in batss.
 
-:class:`Snapshot` is a base class for snapshot objects that get are updated by :class:`leap.simulation.Simulation`.
+:class:`Snapshot` is a base class for snapshot objects that get are updated by :class:`leapex.simulation.Simulation`.
 
 :class:`Plotter` is a subclass of :class:`Snapshot` that creates a matplotlib figure and axis.
 It also gives the option for a state_map function which maps species to the categories which
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
-    from leap.simulation import Simulation
+    from leapex.simulation import Simulation
 
 
 @dataclass
@@ -39,15 +39,15 @@ class Snapshot(ABC):
 
     simulation: Optional["Simulation"]
     """
-    The :class:`leap.simulation.Simulation` object that initialized and will update the :class:`Snapshot`.
-    This attribute gets set when the :class:`leap.simulation.Simulation` object calls
-    :meth:`leap.simulation.Simulation.add_snapshot`.
+    The :class:`leapex.simulation.Simulation` object that initialized and will update the :class:`Snapshot`.
+    This attribute gets set when the :class:`leapex.simulation.Simulation` object calls
+    :meth:`leapex.simulation.Simulation.add_snapshot`.
     """
 
     update_time: float
     """
     How many seconds will elapse between calls to update while in the
-    :meth:`leap.simulation.Simulation.run` method of :class:`leap.simulation.Simulation`.
+    :meth:`leapex.simulation.Simulation.run` method of :class:`leapex.simulation.Simulation`.
     """
 
     time: float
@@ -71,7 +71,7 @@ class Snapshot(ABC):
         Init constructor for the base class.
 
         Parameters can be passed in here, and any attributes that can be defined
-        without the parent :class:`leap.simulation.Simulation` object can be instantiated here,
+        without the parent :class:`leapex.simulation.Simulation` object can be instantiated here,
         such as :data:`Snapshot.update_time`.
         """
         self.simulation = None
@@ -81,8 +81,8 @@ class Snapshot(ABC):
         self.next_snapshot_time = 0.0
 
     def initialize(self) -> None:
-        """Method which is called once during :meth:`leap.simulation.Simulation.add_snapshot`.
-        Should only be called after :meth:`leap.simulation.Simulation.add_snapshot` is called.
+        """Method which is called once during :meth:`leapex.simulation.Simulation.add_snapshot`.
+        Should only be called after :meth:`leapex.simulation.Simulation.add_snapshot` is called.
 
         Any initialization that requires accessing the data in :data:`Snapshot.simulation`
         should go here.
@@ -95,9 +95,9 @@ class Snapshot(ABC):
 
         Args:
             index: An optional integer index. If present, the snapshot will use the
-                data from configuration :data:`leap.simulation.Simulation.configs` ``[index]`` and time
-                :data:`leap.simulation.Simulation.times` ``[index]``. Otherwise, the snapshot will use the current
-                configuration :meth:`leap.simulation.Simulation.config_array` and current time.
+                data from configuration :data:`leapex.simulation.Simulation.configs` ``[index]`` and time
+                :data:`leapex.simulation.Simulation.times` ``[index]``. Otherwise, the snapshot will use the current
+                configuration :meth:`leapex.simulation.Simulation.config_array` and current time.
         """
         if self.simulation is None:
             raise ValueError("self.simulation is None, cannot call self.update until using sim.add_snapshot")
@@ -112,9 +112,9 @@ class Snapshot(ABC):
 @dataclass
 class TimeUpdate(Snapshot):
     """
-    Simple :class:`Snapshot` that prints the current time in the :class:`leap.simulation.Simulation`.
+    Simple :class:`Snapshot` that prints the current time in the :class:`leapex.simulation.Simulation`.
 
-    When calling :class:`leap.simulation.Simulation.run`, if :data:`leap.simulation.Simulation.snapshots` is empty,
+    When calling :class:`leapex.simulation.Simulation.run`, if :data:`leapex.simulation.Simulation.snapshots` is empty,
     then this object will get added to provide a basic progress update.
     """
 
@@ -207,7 +207,7 @@ class Plotter(Snapshot):
             state_map: An optional function mapping species to categories.
                 If None, then each species is its own category (a state_map returning None drops that species).
             update_time: How many seconds will elapse between calls to update while
-                :class:`leap.simulation.Simulation.run` method.
+                :class:`leapex.simulation.Simulation.run` method.
             yscale: The scale used for the yaxis, passed into ax.set_yscale.
                 Defaults to 'linear'.
         """

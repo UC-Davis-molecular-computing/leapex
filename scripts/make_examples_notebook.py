@@ -48,7 +48,7 @@ import time
 import numpy as np
 import matplotlib.pyplot as plt
 
-from leap import species, Simulation
+from leapex import species, Simulation
 
 n = 10 ** 6
 """)

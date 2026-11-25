@@ -1,15 +1,15 @@
-# leap
+# leapex
 
-`leap` is a Python package implementing a very fast simulation algorithm for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
+`leapex` is a Python package implementing *leap*, a very fast simulation algorithm for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
 
-`leap` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
+`leapex` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
 from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
 $\Theta(\sqrt{n})$ reactions at a time instead of one, where $n$ is the scale of the molecular counts.
 The time-critical parts are written in Rust; the Python interface is the same as that of
 [batss](https://github.com/UC-Davis-molecular-computing/batss).
 
 ```python
-from leap import species, Simulation
+from leapex import species, Simulation
 
 r, f = species("R F")
 lotka_volterra = [
@@ -31,11 +31,11 @@ $10^{12}$ molecules, compared with batss and with rebop (a fast Rust implementat
 direct method, timed at its simulation core). At each $n$ the three simulators are measured back to
 back; each series stops once a run exceeds 30 seconds.
 
-![run time vs n](benchmark/data/runtimes.png)
+![run time vs n](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/runtimes.png)
 
 At the largest $n$ where all three were measured:
 
-| CRN | $n$ | leap | batss | rebop | leap vs batss | leap vs rebop |
+| CRN | $n$ | leapex | batss | rebop | leapex vs batss | leapex vs rebop |
 |---|---:|---:|---:|---:|---:|---:|
 | Dimerization | $10^{10}$ | 0.037 s | 7.3 s | 51 s | 195× | 1366× |
 | Lotka-Volterra | $10^{9}$ | 0.039 s | 2.9 s | 22 s | 76× | 564× |
@@ -47,9 +47,9 @@ leap's run time grows like $\sqrt{n}$ on every CRN, because each batch costs abo
 contains $\Theta(\sqrt{n})$ reactions. In particular it has no trouble with the two CRNs on which
 batss is no faster than Gillespie (the Oregonator, with its disparate rate constants, and the order-3
 Brusselator), since it never simulates passive reactions. At small $n$ (up to about $10^3$, or $10^4$
-for the Oregonator) everything takes milliseconds or less, leap mostly takes Gillespie steps itself, and
-rebop's highly optimized direct method is up to about 2-3 times faster; leap overtakes it between $10^3$ and
-$10^5$ depending on the CRN. Details are in [`benchmark/benchmark.ipynb`](benchmark/benchmark.ipynb);
+for the Oregonator) everything takes milliseconds or less, leapex mostly takes Gillespie steps itself, and
+rebop's highly optimized direct method is up to about 2-3 times faster; leapex overtakes it between $10^3$ and
+$10^5$ depending on the CRN. Details are in [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb);
 measured on one core of an AMD Ryzen 9 7940HS (Zen 4) laptop (Windows 11), batss 1.0.4, rebop 0.9.1.
 
 ## How it works
@@ -70,13 +70,13 @@ A batch therefore costs $O(m)$ work for $m$ reaction channels however many react
 with $L = \Theta(\sqrt N)$ it contains $\Theta(\sqrt N)$ of them. Stopping at an exact time (e.g. to
 record the history) needs no rejection sampling: given the time of the last ring, the earlier rings are
 uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
-are small, batches get short; once a batch would yield fewer than about 5 reactions, leap takes ordinary
+are small, batches get short; once a batch would yield fewer than about 5 reactions, leapex takes ordinary
 Gillespie steps instead (also exact, and cheaper there), so it is never much slower than Gillespie.
 
-Unlike batss, leap does not transform the CRN, so there are no filler species, no passive reactions, no
+Unlike batss, leapex does not transform the CRN, so there are no filler species, no passive reactions, no
 collision sampling, and no hypoexponential distributions — and no `f128` or other extended-precision
 arithmetic: differences of propensities are computed by a telescoping sum with no subtractive
-cancellation, so plain `f64` suffices and leap builds on stable Rust. See [ALGORITHM.md](ALGORITHM.md)
+cancellation, so plain `f64` suffices and leapex builds on stable Rust. See [ALGORITHM.md](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md)
 for an informal overview with a worked example, the precise algorithm, the argument that it is exact,
 the numerics, the complexity analysis, and a comparison with related exact algorithms (RSSA, ER-leap
 and batss) and with approximate ones such as [tau-leaping](https://en.wikipedia.org/wiki/Tau-leaping).
@@ -85,7 +85,7 @@ and batss) and with approximate ones such as [tau-leaping](https://en.wikipedia.
 
 The interface is the same as batss's (see the
 [batss README](https://github.com/UC-Davis-molecular-computing/batss#readme) for a longer tour);
-code written for batss typically runs unchanged with `from leap import ...`.
+code written for batss typically runs unchanged with `from leapex import ...`.
 
 * **Species and reactions.** `species('A B C')` returns one `Specie` per name. `>>` separates reactants
   from products, `+` combines species, `2*a` is a stoichiometric coefficient, `None` means no products
@@ -104,13 +104,13 @@ code written for batss typically runs unchanged with `from leap import ...`.
   `sim.config_dict`, `sim.config_array`, `sim.time`, `sim.reset()`, `sim.set_config(...)`.
 * **`sim.sample_future_configuration(time, num_samples)`** returns a `DataFrame` of independent samples
   of the configuration `time` units in the future (computed in Rust; the simulation itself is unchanged).
-* **Snapshots** (`leap.snapshot.StatePlotter`, `HistoryPlotter`, `TimeUpdate`) and `sim.snapshot_slider()`
+* **Snapshots** (`leapex.snapshot.StatePlotter`, `HistoryPlotter`, `TimeUpdate`) and `sim.snapshot_slider()`
   work as in batss.
 * **`sim.stats`** reports the work done: batches, reactions, exceptional rings, and so on.
 
 ### Differences from batss
 
-* leap simulates CRNs only (batss's legacy population-protocol rule formats are not accepted).
+* leapex simulates CRNs only (batss's legacy population-protocol rule formats are not accepted).
 * With a seed, a run is exactly reproducible.
 * `sim.run(t)` always advances exactly `t` time units, even if the configuration becomes silent
   (it then stays as it is); `sim.run()` stops at the time of the last reaction.
@@ -134,23 +134,28 @@ code written for batss typically runs unchanged with `from leap import ...`.
 
 ## Examples and benchmarks
 
-* [`examples/crn_examples.ipynb`](examples/crn_examples.ipynb): the five benchmark CRNs of the batss
+* [`examples/crn_examples.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/crn_examples.ipynb): the five benchmark CRNs of the batss
   paper (Lotka-Volterra, dimerization, Rössler-Willamowski, Oregonator, Brusselator), how the batch size
   grows with $n$, and a check of the simulated distribution against the exact one.
-* [`benchmark/benchmark.ipynb`](benchmark/benchmark.ipynb): run time of leap vs batss vs rebop on those
+* [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb): run time of leapex vs batss vs rebop on those
   CRNs, from $n = 10^2$ to $10^{10}$ (`python benchmark/run_benchmarks.py` regenerates the data).
 
 ## Installation
 
-leap is not on PyPI. To build it from source you need a stable [Rust toolchain](https://rustup.rs/)
-and [maturin](https://www.maturin.rs/):
+```
+pip install leapex
+```
+
+Wheels are provided for Linux and macOS (x86_64 and arm64) and Windows (x86_64), for CPython 3.10 and
+later. To build from source instead you need a stable [Rust toolchain](https://rustup.rs/) and [maturin](https://www.maturin.rs/):
 
 ```
 pip install maturin
 pip install .            # or, for development: maturin develop --release
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development notes (building, tests, benchmarks).
+See [CONTRIBUTING.md](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/CONTRIBUTING.md) for development notes (building, tests, benchmarks,
+releasing).
 
 ## Testing
 
@@ -159,12 +164,12 @@ python -m pytest tests            # or: python -m unittest discover -s tests -t 
 cargo test --no-default-features  # Rust unit tests (no Python needed)
 ```
 
-`tests/test_exactness.py` checks that leap samples from the exact distribution: for a dozen CRNs
+`tests/test_exactness.py` checks that leapex samples from the exact distribution: for a dozen CRNs
 (first- to third-order reactions, reversible reactions, catalysts, open and closed systems) it compares
 the distribution of the configuration at a fixed time with the exact distribution (closed forms, or the
 chemical master equation solved by a matrix exponential) using chi-square tests. Every CRN is run under
 settings that force each branch of the algorithm (adaptive and fixed batch lengths from 2 to
 $10^4$, many intermediate stops), and against an independent Gillespie implementation (rebop).
-[`scripts/mutation_test.py`](scripts/mutation_test.py) checks that these tests catch deliberately
+[`scripts/mutation_test.py`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/scripts/mutation_test.py) checks that these tests catch deliberately
 introduced subtle bugs (e.g. a clock running 2% fast, bounds valid for one reaction too few, an
 off-by-one in a ring count): every mutant is caught.

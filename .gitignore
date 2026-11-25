@@ -4,8 +4,8 @@ target/
 *.pdb
 
 # compiled extension module installed in-place by `maturin develop`
-python/leap/*.pyd
-python/leap/*.so
+python/leapex/*.pyd
+python/leapex/*.so
 
 # Python
 __pycache__/

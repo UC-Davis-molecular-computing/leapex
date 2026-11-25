@@ -28,7 +28,7 @@ fn deadline_after(seconds: Option<f64>) -> PyResult<Option<Instant>> {
 }
 
 /// Exact stochastic simulator for a chemical reaction network (the Rust core of
-/// :class:`leap.Simulation`).
+/// :class:`leapex.Simulation`).
 ///
 /// Reactions are given as ``(reactants, products, rate)`` triples, where ``reactants`` and
 /// ``products`` are lists of species indices (with repetition, so ``2A`` is ``[a, a]``) and
@@ -40,7 +40,7 @@ fn deadline_after(seconds: Option<f64>) -> PyResult<Option<Instant>> {
 /// ``A -> A`` or ``A + B -> A + B``) and those with rate constant 0 -- are not simulated;
 /// :meth:`propensities` and :meth:`propensity_bounds` list the remaining reactions, in their
 /// original order. Batch lengths are limited to ``2**40`` (see ALGORITHM.md).
-#[pyclass(module = "leap.leap_rust")]
+#[pyclass(module = "leapex.leapex_rust")]
 pub struct LeapSimulator {
     inner: Simulator,
 }
@@ -351,7 +351,7 @@ impl LeapSimulator {
 }
 
 #[pymodule]
-fn leap_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn leapex_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<LeapSimulator>()?;
     Ok(())
 }

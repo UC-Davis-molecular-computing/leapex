@@ -161,7 +161,7 @@ def build_mutant(name: str, file: str, old: str, new: str, scratch: Path, target
 
 def test_against(site: Path, quick: bool = True) -> tuple[bool, str]:
     env = dict(os.environ, PYTHONPATH=str(site))
-    check = run([sys.executable, "-c", "import leap.leap_rust as m; print(m.__file__)"], cwd=REPO, env=env)
+    check = run([sys.executable, "-c", "import leapex.leapex_rust as m; print(m.__file__)"], cwd=REPO, env=env)
     if str(site) not in check.stdout:
         raise RuntimeError(f"mutant not imported: {check.stdout} {check.stderr}")
     cmd = [sys.executable, "-m", "pytest", "tests/test_exactness.py", "-q", "-p", "no:cacheprovider"]

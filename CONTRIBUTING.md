@@ -1,4 +1,4 @@
-# Contributing to leap
+# Contributing to leapex
 
 ## Layout
 
@@ -8,10 +8,10 @@
   * `sampling.rs`: geometric, Erlang, binomial, categorical and multinomial variates;
   * `simulator.rs`: the batch step of [ALGORITHM.md](ALGORITHM.md), the batch-length controller, and a
     reference Gillespie direct method;
-  * `python.rs`: the pyo3 bindings (`leap.leap_rust.LeapSimulator`). Only this file depends on pyo3,
+  * `python.rs`: the pyo3 bindings (`leapex.leapex_rust.LeapSimulator`). Only this file depends on pyo3,
     and only when the `python` feature (on by default) is enabled.
-* `python/leap/` — the Python package: `crn.py` (reaction notation, as in batss), `simulation.py`
-  (`Simulation`, with the batss interface), `snapshot.py` (live plots, as in batss), `leap_rust.pyi`
+* `python/leapex/` — the Python package: `crn.py` (reaction notation, as in batss), `simulation.py`
+  (`Simulation`, with the batss interface), `snapshot.py` (live plots, as in batss), `leapex_rust.pyi`
   (type stubs for the extension module).
 * `tests/` — `test_api.py` (interface, reproducibility, bounds, errors), `test_exactness.py` (statistical
   tests against exact distributions), `exact.py` (CME solver and goodness-of-fit helpers).
@@ -102,3 +102,29 @@ sees them, so `\;` becomes `;`, `\,` becomes `,`, `\{` becomes `{`, and so on, w
 
 To check a change, render the file with GitHub's API (`gh api markdown -F text=@ALGORITHM.md -f mode=gfm`)
 and compare the TeX inside the `<math-renderer>` elements with the source.
+
+## Releasing to PyPI
+
+The package is published as [`leapex`](https://pypi.org/project/leapex/) by
+`.github/workflows/build_and_publish.yml`: it runs the Rust and Python tests, builds wheels (Linux and
+macOS x86_64/arm64, Windows x86_64; one abi3 wheel per platform covers CPython 3.10+) and an sdist, and
+publishes them with PyPI Trusted Publishing, so no API token is stored anywhere.
+
+One-time setup:
+
+1. On PyPI, add a *pending publisher* for the project `leapex` (Account settings → Publishing): owner
+   `UC-Davis-molecular-computing`, repository `leapex`, workflow `build_and_publish.yml`, environment
+   `pypi`.
+2. On GitHub, create an environment named `pypi` (Settings → Environments); optionally require a
+   reviewer for it.
+
+Each release:
+
+1. Bump `version` in `Cargo.toml` (the only place the version is defined) and commit.
+2. Optionally run the workflow by hand (Actions → Build and Publish Python Package → Run workflow): it
+   builds and tests everything without publishing.
+3. Create a GitHub Release with a tag such as `v0.1.0`. Publishing the release runs the workflow, which
+   uploads to PyPI once every job has succeeded.
+
+`maturin build --release` and `maturin sdist` build the same artifacts locally; `twine check dist/*`
+validates their metadata and README rendering.

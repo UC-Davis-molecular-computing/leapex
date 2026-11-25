@@ -38,8 +38,8 @@ from typing import Any, Callable
 
 import numpy as np
 
-from leap import Simulation, species
-from leap.leap_rust import LeapSimulator
+from leapex import Simulation, species
+from leapex.leapex_rust import LeapSimulator
 
 from tests.exact import binomial_pmf, chi_square_pvalue, cme_distribution, poisson_pmf
 

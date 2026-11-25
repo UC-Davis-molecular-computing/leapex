@@ -7,7 +7,7 @@ builds reactions for batss works unchanged with leap:
 
 .. code-block:: python
 
-    from leap import species, Simulation
+    from leapex import species, Simulation
 
     r, f = species('R F')
     lotka_volterra = [

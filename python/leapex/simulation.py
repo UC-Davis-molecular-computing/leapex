@@ -7,7 +7,7 @@ and is responsible for running the simulation. Its interface is the same as that
 
 .. code-block:: python
 
-    from leap import species, Simulation
+    from leapex import species, Simulation
 
     a, b, u = species('A B U')
     approx_majority = [
@@ -40,9 +40,9 @@ import pandas as pd
 from natsort import natsorted
 from tqdm.auto import tqdm
 
-from leap.crn import CRN, Reaction, Specie
-from leap.leap_rust import LeapSimulator
-from leap.snapshot import Snapshot, TimeUpdate
+from leapex.crn import CRN, Reaction, Specie
+from leapex.leapex_rust import LeapSimulator
+from leapex.snapshot import Snapshot, TimeUpdate
 
 ConvergenceDetector: TypeAlias = Callable[[dict[Specie, int]], bool]
 """A function mapping a configuration (dict from species to counts) to True when the run should stop."""
@@ -78,7 +78,7 @@ class Simulation:
     """Maps species to their integer index, used in array representations of configurations."""
 
     simulator: LeapSimulator
-    """The Rust simulator (:class:`leap.leap_rust.LeapSimulator`) that performs the simulation."""
+    """The Rust simulator (:class:`leapex.leapex_rust.LeapSimulator`) that performs the simulation."""
 
     configs: list[npt.NDArray[np.int64]]
     """A list of all configurations that have been recorded during the simulation, as integer arrays."""
@@ -110,7 +110,7 @@ class Simulation:
 
     snapshots: list[Snapshot]
     """
-    A list of :class:`leap.snapshot.Snapshot` objects, which get periodically called during the
+    A list of :class:`leapex.snapshot.Snapshot` objects, which get periodically called during the
     running of the simulation to give live updates.
     """
 
@@ -145,8 +145,8 @@ class Simulation:
             init_config: The starting configuration, as a dictionary mapping species to
                 (nonnegative integer) counts.
 
-            rule: The reactions of the CRN, as an iterable of :class:`leap.crn.Reaction` objects
-                (built with :func:`leap.crn.species` and the ``>>``, ``|``, ``.k``, ``.r`` notation).
+            rule: The reactions of the CRN, as an iterable of :class:`leapex.crn.Reaction` objects
+                (built with :func:`leapex.crn.species` and the ``>>``, ``|``, ``.k``, ``.r`` notation).
 
             seed: An optional integer seed for all pseudorandom number generation. With a seed,
                 a simulation is exactly reproducible. Defaults to None (seeded from the OS).
@@ -315,7 +315,7 @@ class Simulation:
             stopping_interval: The length to run the simulator before checking for the stop
                 condition.
 
-            timer: If True, and there are no other snapshot objects, a default :class:`leap.snapshot.TimeUpdate`
+            timer: If True, and there are no other snapshot objects, a default :class:`leapex.snapshot.TimeUpdate`
                 snapshot will be created to print updates with the current time.
                 Defaults to True.
         """
@@ -560,10 +560,10 @@ class Simulation:
             snapshot.update(index=index)
 
     def add_snapshot(self, snap: Snapshot) -> None:
-        """Add a new :class:`leap.snapshot.Snapshot` to :data:`Simulation.snapshots`.
+        """Add a new :class:`leapex.snapshot.Snapshot` to :data:`Simulation.snapshots`.
 
         Args:
-            snap: The :class:`leap.snapshot.Snapshot` object to be added.
+            snap: The :class:`leapex.snapshot.Snapshot` object to be added.
         """
         snap.simulation = self
         snap.initialize()
@@ -571,7 +571,7 @@ class Simulation:
         self.snapshots.append(snap)
 
     def snapshot_slider(self, var: str = "index") -> Any:
-        """Returns a slider that updates all :class:`leap.snapshot.Snapshot` objects.
+        """Returns a slider that updates all :class:`leapex.snapshot.Snapshot` objects.
 
         Returns a slider from the ipywidgets library.
 

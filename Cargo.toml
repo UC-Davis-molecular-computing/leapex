@@ -1,15 +1,16 @@
 [package]
-name = "leap"
+name = "leapex"
 # The single source of truth for the package version: pyproject.toml declares
 # `dynamic = ["version"]`, so maturin reads the version from here.
 version = "0.1.0"
 edition = "2021"
 description = "Exact batched stochastic simulation of chemical reaction networks via propensity bounds"
 license = "MIT"
+repository = "https://github.com/UC-Davis-molecular-computing/leapex"
 publish = false
 
 [lib]
-name = "leap_rust"
+name = "leapex_rust"
 # cdylib: the Python extension module. rlib: lets `cargo test` link the pure-Rust core.
 crate-type = ["cdylib", "rlib"]
 

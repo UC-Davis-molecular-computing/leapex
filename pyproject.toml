@@ -3,15 +3,22 @@ requires = ["maturin>=1.0,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "leap"
+name = "leapex"
 # The version is defined in exactly one place: Cargo.toml (maturin reads it from there).
 dynamic = ["version"]
 description = "Exact batched stochastic simulation of chemical reaction networks via propensity bounds, with a Rust core."
 requires-python = ">=3.10"
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "David Doty" }]
+keywords = ["chemical reaction networks", "stochastic simulation", "Gillespie", "exact simulation", "CRN"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Rust",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
@@ -24,19 +31,24 @@ dependencies = [
     "tqdm>=4",
 ]
 
+[project.urls]
+Homepage = "https://github.com/UC-Davis-molecular-computing/leapex"
+Issues = "https://github.com/UC-Davis-molecular-computing/leapex/issues"
+Algorithm = "https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md"
+
 [project.optional-dependencies]
 # Live snapshot widgets and the example notebooks.
 notebook = ["jupyterlab>=4", "ipywidgets>=8", "seaborn>=0.13"]
 # The statistical tests compare against exact distributions computed with scipy.
 test = ["scipy>=1.10"]
-# The benchmarks compare leap with batss and rebop.
+# The benchmarks compare leapex with batss and rebop.
 benchmark = ["rebop>=0.9", "batss>=1.0", "scipy>=1.10"]
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
 python-source = "python"
-module-name = "leap.leap_rust"
-include = ["leap/**/*.py", "leap/**/*.pyi", "leap/py.typed"]
+module-name = "leapex.leapex_rust"
+include = ["leapex/**/*.py", "leapex/**/*.pyi", "leapex/py.typed"]
 
 [tool.ruff]
 line-length = 120

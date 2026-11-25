@@ -1,8 +1,8 @@
-"""Type stubs for the Rust extension module ``leap.leap_rust``."""
+"""Type stubs for the Rust extension module ``leapex.leapex_rust``."""
 
 class LeapSimulator:
     """
-    Exact stochastic simulator for a chemical reaction network (the Rust core of :class:`leap.Simulation`).
+    Exact stochastic simulator for a chemical reaction network (the Rust core of :class:`leapex.Simulation`).
 
     Reactions are given as ``(reactants, products, rate)`` triples, where ``reactants`` and ``products``
     are lists of species indices (with repetition, so ``2A`` is ``[a, a]``) and ``rate`` is the rate
