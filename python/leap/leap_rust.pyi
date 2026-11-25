@@ -1,0 +1,96 @@
+"""Type stubs for the Rust extension module ``leap.leap_rust``."""
+
+class LeapSimulator:
+    """
+    Exact stochastic simulator for a chemical reaction network (the Rust core of :class:`leap.Simulation`).
+
+    Reactions are given as ``(reactants, products, rate)`` triples, where ``reactants`` and ``products``
+    are lists of species indices (with repetition, so ``2A`` is ``[a, a]``) and ``rate`` is the rate
+    constant already divided by ``volume ** (order - 1)``. The propensity of a reaction is ``rate`` times
+    the product over reactant species of the falling factorial ``x (x-1) ... (x-m+1)``.
+    """
+
+    def __init__(
+        self,
+        init_config: list[int],
+        reactions: list[tuple[list[int], list[int], float]],
+        seed: int | None = None,
+        method: str = "leap",
+        target_exceptions: float = 1.0,
+        max_batch_length: int | None = None,
+        batch_length: int | None = None,
+    ) -> None: ...
+    def run(self, t_max: float, max_wallclock_time: float | None = None, stop_when_silent: bool = False) -> None:
+        """
+        Run until the simulated time reaches ``t_max``.
+
+        Returns early (with ``time < t_max``) if ``max_wallclock_time`` seconds elapse first, or -- if
+        ``stop_when_silent`` -- as soon as no reaction can occur, in which case ``time`` is the time of the
+        last reaction. Otherwise a silent configuration simply advances to ``t_max``. ``t_max`` may be
+        ``inf`` if ``stop_when_silent`` is true.
+        """
+        ...
+    def reset(self, config: list[int], time: float = 0.0) -> None:
+        """Replace the configuration (and time). Random state and statistics are kept."""
+        ...
+    def seed(self, seed: int) -> None:
+        """Re-seed the random number generator."""
+        ...
+    def sample_future_configurations(self, duration: float, num_samples: int) -> list[list[int]]:
+        """
+        Sample ``num_samples`` independent configurations at time ``time + duration``, each started from
+        the current configuration. The simulator's own configuration and time are left unchanged.
+        """
+        ...
+    @property
+    def config(self) -> list[int]:
+        """The current configuration (species counts, indexed like ``init_config``)."""
+        ...
+    @property
+    def time(self) -> float:
+        """The current simulated time."""
+        ...
+    @property
+    def n(self) -> int:
+        """Total molecular count in the current configuration."""
+        ...
+    @property
+    def silent(self) -> bool:
+        """True iff no reaction can occur in the current configuration."""
+        ...
+    @property
+    def num_species(self) -> int: ...
+    @property
+    def num_reactions(self) -> int: ...
+    method: str
+    """``'leap'`` or ``'gillespie'``."""
+    target_exceptions: float
+    """Target for ``L * delta``, the expected number of exceptional clock rings per batch."""
+    max_batch_length: int
+    """Upper limit on the batch length ``L``."""
+    batch_length: int | None
+    """Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice."""
+    small_multinomial_threshold: int
+    """Maximum number of guaranteed reactions sampled by individual draws rather than sequential binomials."""
+    @property
+    def next_batch_length(self) -> int:
+        """The batch length the adaptive controller will try next."""
+        ...
+    @property
+    def num_reactions_simulated(self) -> int:
+        """Total number of reactions simulated so far (all routes)."""
+        ...
+    def propensities(self) -> list[float]:
+        """Current propensity of every reaction."""
+        ...
+    def total_propensity(self) -> float: ...
+    def propensity_bounds(self, batch_length: int) -> tuple[list[float], list[float]]:
+        """
+        Lower and upper propensity bounds ``(l, u)`` valid in every configuration reachable from the
+        current one by at most ``batch_length - 1`` reactions.
+        """
+        ...
+    def stats(self) -> dict[str, int]:
+        """Work counters, as a dict."""
+        ...
+    def reset_stats(self) -> None: ...

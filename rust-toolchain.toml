@@ -1,3 +1,4 @@
 [toolchain]
 # leap needs only stable Rust: unlike batss, it uses no f128 or other nightly features.
 channel = "stable"
+components = ["rust-analyzer"]
