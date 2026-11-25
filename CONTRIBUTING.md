@@ -95,7 +95,10 @@ sees them, so `\;` becomes `;`, `\,` becomes `,`, `\{` becomes `{`, and so on, w
   write `\lbrace`, `\rbrace` for braces, and `\lt`, `\gt` for `<`, `>` (GitHub escapes those twice);
 * write display math as a ```` ```math ```` fenced block, not `$$...$$`, and not inside a list item
   (GitHub's renderer emits a fenced block there as code); fenced blocks are passed to MathJax verbatim;
-* do not start inline math right after `-` or `/` (GitHub then leaves `$...$` as text).
+* do not start inline math right after `-` or `/` (GitHub then leaves `$...$` as text);
+* GitHub converts TeX to MathML and lets the browser draw it, and refuses some macros: avoid
+  `\operatorname` (refused; use `\mathrm`), `\mathbb` (drawn as plain italics; use `ℤ`, `ℕ`, or
+  `\mathrm{E}`), and underlines on small scripts such as `x^{\underline{m}}` (the line disappears).
 
 To check a change, render the file with GitHub's API (`gh api markdown -F text=@ALGORITHM.md -f mode=gfm`)
 and compare the TeX inside the `<math-renderer>` elements with the source.
