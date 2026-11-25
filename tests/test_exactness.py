@@ -5,7 +5,8 @@ distribution (closed form, or the CME solved by matrix exponential in :mod:`test
 chi-square goodness-of-fit test. Each CRN is simulated under several settings that exercise every
 branch of the batch algorithm:
 
-* the adaptive batch length (the default),
+* the default (adaptive batch length, with Gillespie steps where batches would be short),
+* the adaptive batch length with batches only,
 * a fixed batch length of 2 (mostly guaranteed reactions, many exceptional rings),
 * a moderate fixed batch length (frequent exceptional rings and dummies),
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
@@ -40,11 +41,12 @@ SAMPLES = 40_000
 
 # (label, Simulation keyword arguments)
 SETTINGS: list[tuple[str, dict[str, Any]]] = [
-    ("adaptive", {}),
+    ("default", {}),  # adaptive L, switching to Gillespie steps when batches would be short
+    ("batches only", {"direct_threshold": 0}),  # adaptive L, never Gillespie steps
     ("L=2", {"batch_length": 2}),
     ("L=9", {"batch_length": 9}),
     ("L=10000", {"batch_length": 10_000}),
-    ("target=8", {"target_exceptions": 8.0}),
+    ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
     ("gillespie", {"simulator_method": "gillespie"}),
 ]
 
@@ -121,7 +123,11 @@ class TestClosedForms(ExactnessTestCase):
             return Simulation({a: 0}, [(None >> a).k(k), (a >> None).k(mu)], volume=volume, **kw)
 
         # one reaction at a time is slow here (~1e4 reactions per sample), so only batched settings
-        settings = [("adaptive", {}), ("L=200", {"batch_length": 200}), ("target=8", {"target_exceptions": 8.0})]
+        settings = [
+            ("default", {}),
+            ("L=200", {"batch_length": 200}),
+            ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
+        ]
         self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
 
 
@@ -179,6 +185,12 @@ class TestCME(ExactnessTestCase):
             max_count=150,
         )
 
+    def test_null_reaction_does_not_matter(self) -> None:
+        """A fast reaction with no net change (dropped by leap, a self-loop in the CME) alongside
+        A + B <-> C: the configuration law is the same as without it."""
+        a, b, c = species("A B C")
+        self.cme_check("null reaction", [(a + b >> a + b).k(50), (a + b | c).k(1.5).r(0.8)], {a: 30, b: 20}, 0.7)
+
     def test_annihilation_to_nothing(self) -> None:
         """2A -> 0 together with 0 -> A (batss cannot simulate 2A -> 0)."""
         (a,) = species("A")
@@ -195,7 +207,12 @@ class TestExactStoppingTimes(unittest.TestCase):
         t, stops, samples = 0.5, 25, 20_000
         sim = Simulation({m: 100}, rxns)
         exact, _ = cme_distribution(rxns, sim.state_list, {m: 100}, t, sim.volume)
-        for label, kwargs in [("adaptive", {}), ("L=30", {"batch_length": 30}), ("target=8", {"target_exceptions": 8})]:
+        for label, kwargs in [
+            ("default", {}),
+            ("batches only", {"direct_threshold": 0}),
+            ("L=30", {"batch_length": 30}),
+            ("target=8", {"target_exceptions": 8, "direct_threshold": 0}),
+        ]:
             with self.subTest(setting=label):
                 sim = Simulation({m: 100}, rxns, seed=7, **kwargs)
                 rust: LeapSimulator = sim.simulator

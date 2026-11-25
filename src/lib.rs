@@ -8,10 +8,12 @@
 //!
 //! Module layout:
 //! - [`crn`]: reactions, propensities, bounds, cancellation-free propensity differences.
-//! - [`sampling`]: geometric/gamma/binomial/multinomial/categorical variates.
+//! - [`binomial`]: BINV/BTPE binomial variates, accurate for huge `n`.
+//! - [`sampling`]: geometric/gamma/multinomial/categorical variates.
 //! - [`simulator`]: the batched algorithm and a reference Gillespie direct method.
 //! - `python` (feature `python`): pyo3 bindings for the `leap` Python package.
 
+pub mod binomial;
 pub mod crn;
 pub mod sampling;
 pub mod simulator;

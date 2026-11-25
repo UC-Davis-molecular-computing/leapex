@@ -2,11 +2,12 @@
 //!
 //! All samplers are exact (up to the usual f64 rounding of their parameters):
 //! the geometric distribution by inversion, gamma by Marsaglia–Tsang and exponential by the
-//! ziggurat (both from `rand_distr`), and binomials by BINV/BTPE (`rand_distr`). Multinomials are
-//! sampled by sequential conditional binomials.
+//! ziggurat (both from `rand_distr`), and binomials by BINV/BTPE ([`crate::binomial`], a copy of
+//! `rand_distr`'s sampler fixed to stay accurate for huge `n`). Multinomials are sampled by
+//! sequential conditional binomials.
 
 use rand::Rng;
-use rand_distr::{Binomial, Distribution, Exp1, Gamma};
+use rand_distr::{Distribution, Exp1, Gamma};
 
 /// `min(G, cap)` where `G ~ Geometric(p)` counts failures before the first success
 /// (`Pr[G >= j] = (1-p)^j`), together with whether `G >= cap`.
@@ -62,7 +63,7 @@ pub fn binomial<R: Rng + ?Sized>(rng: &mut R, n: u64, p: f64) -> u64 {
     if p >= 1.0 {
         return n;
     }
-    Binomial::new(n, p).expect("valid binomial parameters").sample(rng)
+    crate::binomial::sample(rng, n, p)
 }
 
 /// Index `r` drawn with probability `weights[r] / total`, where `total` must be the sum of

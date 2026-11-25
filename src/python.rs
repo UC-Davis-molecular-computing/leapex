@@ -8,7 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crn::ReactionSpec;
-use crate::simulator::{Method, Params, RunStatus, Simulator};
+use crate::simulator::{Method, Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD};
 
 /// Batches/steps run between checks for Ctrl-C and the wall-clock limit.
 const CHUNK_STEPS: u64 = 4096;
@@ -25,6 +25,10 @@ fn value_error(msg: String) -> PyErr {
 /// ``rate`` is the rate constant already divided by ``volume ** (order - 1)``. The propensity of a
 /// reaction is ``rate`` times the product over reactant species of the falling factorial
 /// ``x (x-1) ... (x-m+1)``.
+///
+/// Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) cannot change the
+/// configuration, so they are not simulated; :meth:`propensities` and :meth:`propensity_bounds`
+/// list the remaining reactions, in their original order.
 #[pyclass(module = "leap.leap_rust")]
 pub struct LeapSimulator {
     inner: Simulator,
@@ -41,7 +45,9 @@ impl LeapSimulator {
         target_exceptions=1.0,
         max_batch_length=None,
         batch_length=None,
+        direct_threshold=DEFAULT_DIRECT_THRESHOLD,
     ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         init_config: Vec<u64>,
         reactions: Vec<ReactionSpec>,
@@ -50,9 +56,11 @@ impl LeapSimulator {
         target_exceptions: f64,
         max_batch_length: Option<u64>,
         batch_length: Option<u64>,
+        direct_threshold: f64,
     ) -> PyResult<Self> {
         let method = Method::parse(method).map_err(value_error)?;
-        let mut params = Params { target_exceptions, fixed_batch_length: batch_length, ..Params::default() };
+        let mut params =
+            Params { target_exceptions, fixed_batch_length: batch_length, direct_threshold, ..Params::default() };
         if let Some(max_l) = max_batch_length {
             params.max_batch_length = max_l;
         }
@@ -202,9 +210,7 @@ impl LeapSimulator {
     fn set_target_exceptions(&mut self, value: f64) -> PyResult<()> {
         let mut params = self.inner.params.clone();
         params.target_exceptions = value;
-        Simulator::validate_params(&params).map_err(value_error)?;
-        self.inner.params = params;
-        Ok(())
+        self.inner.set_params(params).map_err(value_error)
     }
 
     /// Upper limit on the batch length ``L``.
@@ -217,9 +223,7 @@ impl LeapSimulator {
     fn set_max_batch_length(&mut self, value: u64) -> PyResult<()> {
         let mut params = self.inner.params.clone();
         params.max_batch_length = value;
-        Simulator::validate_params(&params).map_err(value_error)?;
-        self.inner.params = params;
-        Ok(())
+        self.inner.set_params(params).map_err(value_error)
     }
 
     /// Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice.
@@ -232,9 +236,7 @@ impl LeapSimulator {
     fn set_batch_length(&mut self, value: Option<u64>) -> PyResult<()> {
         let mut params = self.inner.params.clone();
         params.fixed_batch_length = value;
-        Simulator::validate_params(&params).map_err(value_error)?;
-        self.inner.params = params;
-        Ok(())
+        self.inner.set_params(params).map_err(value_error)
     }
 
     /// Maximum number of guaranteed reactions sampled by individual draws rather than
@@ -245,14 +247,36 @@ impl LeapSimulator {
     }
 
     #[setter]
-    fn set_small_multinomial_threshold(&mut self, value: u64) {
-        self.inner.params.small_multinomial_threshold = value;
+    fn set_small_multinomial_threshold(&mut self, value: u64) -> PyResult<()> {
+        let mut params = self.inner.params.clone();
+        params.small_multinomial_threshold = value;
+        self.inner.set_params(params).map_err(value_error)
+    }
+
+    /// Below this expected number of reactions per batch, Gillespie steps are used instead of
+    /// batches (``0`` disables them: batches only).
+    #[getter]
+    fn direct_threshold(&self) -> f64 {
+        self.inner.params.direct_threshold
+    }
+
+    #[setter]
+    fn set_direct_threshold(&mut self, value: f64) -> PyResult<()> {
+        let mut params = self.inner.params.clone();
+        params.direct_threshold = value;
+        self.inner.set_params(params).map_err(value_error)
     }
 
     /// The batch length the adaptive controller will try next.
     #[getter]
     fn next_batch_length(&self) -> u64 {
         self.inner.next_batch_length()
+    }
+
+    /// True while Gillespie steps are used because batches would be short.
+    #[getter]
+    fn in_direct_mode(&self) -> bool {
+        self.inner.in_direct_mode()
     }
 
     /// Current propensity of every reaction.
@@ -283,6 +307,7 @@ impl LeapSimulator {
         d.insert("exceptional_reactions", s.exceptional_reactions);
         d.insert("dummies", s.dummies);
         d.insert("gillespie_steps", s.gillespie_steps);
+        d.insert("direct_steps", s.direct_steps);
         d.insert("bound_recomputations", s.bound_recomputations);
         d.insert("batch_length_sum", s.batch_length_sum);
         d

@@ -240,6 +240,57 @@ class TestSimulationInterface(unittest.TestCase):
         self.assertEqual("leap", Simulation({self.r: 5}, self.rxns, simulator_method="crn").simulator_method)
 
 
+class TestDirectMode(unittest.TestCase):
+    """Gillespie steps replace batches where batches would be short (never affecting correctness)."""
+
+    def test_small_counts_use_direct_steps(self) -> None:
+        a, b = species("A B")
+        sim = Simulation({a: 50, b: 50}, [(a + b >> 2 * b).k(1), (b >> a).k(1)], seed=2)
+        sim.run(2.0, 2.0, timer=False)
+        self.assertGreater(sim.stats["direct_steps"], 0)
+        sim = Simulation({a: 50, b: 50}, [(a + b >> 2 * b).k(1), (b >> a).k(1)], seed=2, direct_threshold=0)
+        sim.run(2.0, 2.0, timer=False)
+        self.assertEqual(0, sim.stats["direct_steps"])
+        self.assertGreater(sim.stats["batches"], 0)
+
+    def test_large_counts_use_batches(self) -> None:
+        r, f = species("R F")
+        n = 10**7
+        sim = Simulation({r: n // 2, f: n // 2}, [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None], seed=2)
+        sim.run(0.5, 0.5, timer=False)
+        stats = sim.stats
+        self.assertLess(stats["direct_steps"], stats["reactions"] / 10_000)
+        self.assertFalse(sim.simulator.in_direct_mode)
+
+    def test_threshold_setter(self) -> None:
+        a, b = species("A B")
+        sim = Simulation({a: 5}, [a >> b])
+        self.assertEqual(5.0, sim.simulator.direct_threshold)
+        sim.simulator.direct_threshold = 0.0
+        self.assertEqual(0.0, sim.simulator.direct_threshold)
+        with self.assertRaises(ValueError):
+            sim.simulator.direct_threshold = -1.0
+
+
+class TestNullReactions(unittest.TestCase):
+    def test_null_reactions_ignored(self) -> None:
+        """A + B -> A + B cannot change the configuration; it is not simulated or counted."""
+        a, b = species("A B")
+        sim = Simulation({a: 1000, b: 1000}, [(a + b >> a + b).k(1000), (a >> b).k(1)], seed=1)
+        self.assertEqual(1, sim.simulator.num_reactions)
+        sim.run()  # until silent: all A become B
+        self.assertEqual({b: 2000}, sim.config_dict)
+        self.assertEqual(1000, sim.stats["reactions"])
+        self.assertIn("A + B -->(1000) A + B", sim.reactions)  # still shown as written
+
+    def test_only_null_reactions_is_silent(self) -> None:
+        (a,) = species("A")
+        sim = Simulation({a: 3}, [(a >> a).k(1)], seed=1)
+        self.assertTrue(sim.silent())
+        sim.run(1.0, 0.5, timer=False)
+        self.assertEqual({a: 3}, sim.config_dict)
+
+
 class TestErrors(unittest.TestCase):
     def test_bad_inputs(self) -> None:
         a, b = species("A B")

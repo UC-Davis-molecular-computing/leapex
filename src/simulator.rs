@@ -46,6 +46,11 @@ pub struct Params {
     /// Guaranteed-reaction counts up to this size are sampled by individual categorical draws
     /// instead of sequential binomials.
     pub small_multinomial_threshold: u64,
+    /// While the expected number of reactions per batch is below this, simulate with Gillespie
+    /// direct-method steps instead of batches, which are then more expensive per reaction (the
+    /// typical case when some relevant count is small). `0` disables direct-method steps, giving
+    /// the batch algorithm alone. Ignored when `fixed_batch_length` is set.
+    pub direct_threshold: f64,
 }
 
 impl Default for Params {
@@ -55,6 +60,7 @@ impl Default for Params {
             max_batch_length: 1 << 40,
             fixed_batch_length: None,
             small_multinomial_threshold: 16,
+            direct_threshold: DEFAULT_DIRECT_THRESHOLD,
         }
     }
 }
@@ -64,6 +70,14 @@ impl Default for Params {
 const RECOMPUTE_FACTOR: f64 = 3.0;
 /// The suggested `L` grows by at most this factor from one batch to the next.
 const MAX_GROWTH: f64 = 2.0;
+/// Default for [`Params::direct_threshold`]: a batch costs about as much as this many Gillespie
+/// steps when its guaranteed reactions are few (measured on the benchmark CRNs).
+pub const DEFAULT_DIRECT_THRESHOLD: f64 = 5.0;
+/// In direct-method mode, the number of Gillespie steps between re-evaluations of the bounds.
+const DIRECT_BLOCK: u64 = 32;
+/// Leave direct-method mode only when the expected reactions per batch exceed the threshold by
+/// this factor (hysteresis, so that the mode does not flip back and forth at the boundary).
+const DIRECT_HYSTERESIS: f64 = 1.25;
 
 /// Counters describing the work done so far.
 #[derive(Clone, Debug, Default)]
@@ -80,8 +94,10 @@ pub struct Stats {
     pub exceptional_reactions: u64,
     /// Exceptional rings that were dummies (followed by one Gillespie step).
     pub dummies: u64,
-    /// Gillespie direct-method steps (after dummies, or with method = gillespie).
+    /// Gillespie direct-method steps (after dummies, in direct-method mode, or with method = gillespie).
     pub gillespie_steps: u64,
+    /// Gillespie steps taken in direct-method mode (see [`Params::direct_threshold`]).
+    pub direct_steps: u64,
     /// Extra bound computations made because the suggested batch length was much too long.
     pub bound_recomputations: u64,
     /// Sum over batches of the batch length bound `L` (for the mean `L`).
@@ -122,6 +138,13 @@ pub struct Simulator {
     rng: SmallRng,
     /// Batch length suggested by the previous batch.
     next_batch_length: u64,
+    /// Whether the simulator is in direct-method mode, and how many Gillespie steps remain before
+    /// the bounds are evaluated again.
+    direct_mode: bool,
+    direct_steps_left: u64,
+    /// Lower bound on `E[K] / L` valid whenever `L * delta <= RECOMPUTE_FACTOR * c`, i.e.
+    /// `(1 - e^{-Y}) / Y` with `Y = RECOMPUTE_FACTOR * target_exceptions` (derived from `params`).
+    min_yield_per_length: f64,
     // Per-batch scratch space (allocated once; the hot loop does not allocate).
     lo: Vec<u64>,
     hi: Vec<u64>,
@@ -142,11 +165,29 @@ impl Simulator {
         method: Method,
         params: Params,
     ) -> Result<Simulator, String> {
-        let crn = Crn::new(num_species, reactions)?;
+        // A reaction with no net change cannot change the configuration: it is a self-loop of the
+        // Markov chain, so leaving it out does not change the law of the configuration process,
+        // while keeping it would only shorten batches (it adds to the total and to the uncertainty
+        // of the propensities).
+        let changing: Vec<ReactionSpec> = reactions
+            .iter()
+            .filter(|(reactants, products, _)| {
+                let mut r = reactants.clone();
+                let mut p = products.clone();
+                r.sort_unstable();
+                p.sort_unstable();
+                r != p
+            })
+            .cloned()
+            .collect();
+        let crn = Crn::new(num_species, &changing)?;
+        // validate the dropped ones too (indices, rates)
+        Crn::new(num_species, reactions)?;
         if config.len() != num_species {
             return Err(format!("configuration has {} entries but the CRN has {num_species} species", config.len()));
         }
         Self::validate_params(&params)?;
+        let params_for_cache = params.clone();
         let rng = match seed {
             Some(s) => SmallRng::seed_from_u64(s),
             None => SmallRng::from_rng(&mut rand::rng()),
@@ -161,6 +202,9 @@ impl Simulator {
             stats: Stats::default(),
             rng,
             next_batch_length: 1,
+            direct_mode: false,
+            direct_steps_left: 0,
+            min_yield_per_length: Self::min_yield(&params_for_cache),
             lo: vec![0; num_species],
             hi: vec![0; num_species],
             lower: vec![0.0; m],
@@ -172,7 +216,26 @@ impl Simulator {
         })
     }
 
+    /// `(1 - e^{-Y}) / Y` for `Y = RECOMPUTE_FACTOR * target_exceptions`: since
+    /// `E[K] = (1 - (1-delta)^L) / delta >= L (1 - e^{-y}) / y` and the right side decreases in
+    /// `y = L delta`, `E[K] >= L * min_yield` whenever `y <= Y`.
+    fn min_yield(params: &Params) -> f64 {
+        let y_max = RECOMPUTE_FACTOR * params.target_exceptions;
+        -(-y_max).exp_m1() / y_max
+    }
+
+    /// Replaces the tuning parameters (validated first).
+    pub fn set_params(&mut self, params: Params) -> Result<(), String> {
+        Self::validate_params(&params)?;
+        self.min_yield_per_length = Self::min_yield(&params);
+        self.params = params;
+        Ok(())
+    }
+
     pub fn validate_params(params: &Params) -> Result<(), String> {
+        if !(params.direct_threshold.is_finite() && params.direct_threshold >= 0.0) {
+            return Err(format!("direct_threshold must be nonnegative, got {}", params.direct_threshold));
+        }
         if !(params.target_exceptions.is_finite() && params.target_exceptions > 0.0) {
             return Err(format!("target_exceptions must be positive, got {}", params.target_exceptions));
         }
@@ -197,6 +260,8 @@ impl Simulator {
         self.config = config;
         self.time = time;
         self.next_batch_length = 1;
+        self.direct_mode = false;
+        self.direct_steps_left = 0;
         Ok(())
     }
 
@@ -206,6 +271,11 @@ impl Simulator {
 
     pub fn next_batch_length(&self) -> u64 {
         self.next_batch_length
+    }
+
+    /// True while the simulator uses Gillespie steps because batches would be short.
+    pub fn in_direct_mode(&self) -> bool {
+        self.direct_mode
     }
 
     pub fn total_propensity(&self) -> f64 {
@@ -294,6 +364,20 @@ impl Simulator {
         }
     }
 
+    /// Expected number of real reactions in a batch of length `l` with the bounds currently stored:
+    /// `sum_{j<l} (1-delta)^j = (1 - (1-delta)^l) / delta` (no sampling needed).
+    #[inline]
+    fn expected_batch_reactions(&self, l: u64) -> f64 {
+        if !(self.bound_d > 0.0) {
+            return l as f64;
+        }
+        let delta = self.bound_d / (self.bound_b + self.bound_d);
+        if delta >= 1.0 {
+            return 1.0;
+        }
+        -((l as f64) * (-delta).ln_1p()).exp_m1() / delta
+    }
+
     /// `L * delta(L)` for the bounds currently stored.
     #[inline]
     fn exceptions_per_batch(&self, l: u64) -> f64 {
@@ -326,9 +410,43 @@ impl Simulator {
         });
     }
 
-    /// One batch of the leap algorithm (ALGORITHM.md §4).
+    /// One step of the leap method: a batch (ALGORITHM.md §4), or a Gillespie step when batches
+    /// are expected to be so short that a Gillespie step per reaction is cheaper (ALGORITHM.md §5).
+    ///
+    /// The choice depends only on the current configuration and on earlier steps (never on
+    /// randomness drawn for the coming step), and both kinds of step are exact, so any mixture of
+    /// them is exact.
     fn leap_step(&mut self, t_end: f64) -> Step {
+        if self.direct_mode && self.direct_steps_left > 0 {
+            self.direct_steps_left -= 1;
+            self.stats.direct_steps += 1;
+            return self.gillespie_step(t_end);
+        }
         let l = self.prepare_batch();
+        if self.params.fixed_batch_length.is_none() && self.params.direct_threshold > 0.0 {
+            let threshold = if self.direct_mode {
+                self.params.direct_threshold * DIRECT_HYSTERESIS
+            } else {
+                self.params.direct_threshold
+            };
+            // After prepare_batch, y = L delta <= RECOMPUTE_FACTOR * c (or L = 1), and
+            // E[K] ~ L (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
+            // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a batch.
+            let clearly_long = (l as f64) * self.min_yield_per_length >= threshold;
+            if !clearly_long && self.expected_batch_reactions(l) < threshold {
+                self.direct_mode = true;
+                self.direct_steps_left = DIRECT_BLOCK - 1;
+                self.stats.direct_steps += 1;
+                return self.gillespie_step(t_end);
+            }
+            self.direct_mode = false;
+        }
+        self.run_batch(l, t_end)
+    }
+
+    /// One batch of the leap algorithm (ALGORITHM.md §4) with batch length `l`, using the bounds
+    /// computed by [`Simulator::prepare_batch`].
+    fn run_batch(&mut self, l: u64, t_end: f64) -> Step {
         let b = self.bound_b;
         let d = self.bound_d;
         if !(b > 0.0) && self.is_silent() {
@@ -445,6 +563,43 @@ mod tests {
         };
         assert_eq!(run(5), run(5));
         assert_ne!(run(5), run(6));
+    }
+
+    #[test]
+    fn direct_mode_used_only_when_batches_are_short() {
+        // small counts: batches would yield few reactions, so Gillespie steps take over
+        let mut small = decay(30, Method::Leap, Params::default(), 3);
+        small.run_steps(f64::INFINITY, true, u64::MAX);
+        assert!(small.stats.direct_steps > 0);
+        assert_eq!(small.config, vec![0]);
+        // batches only
+        let params = Params { direct_threshold: 0.0, ..Params::default() };
+        let mut only_batches = decay(30, Method::Leap, params, 3);
+        only_batches.run_steps(f64::INFINITY, true, u64::MAX);
+        assert_eq!(only_batches.stats.direct_steps, 0);
+        assert!(only_batches.stats.batches > 0);
+        // large counts: almost all reactions are simulated in batches
+        let mut large = decay(1_000_000, Method::Leap, Params::default(), 3);
+        large.run_steps(1.0, false, u64::MAX);
+        assert!(large.stats.direct_steps < large.stats.reactions / 1000, "{:?}", large.stats);
+        // fixed batch length disables direct steps
+        let params = Params { fixed_batch_length: Some(3), ..Params::default() };
+        let mut fixed = decay(30, Method::Leap, params, 3);
+        fixed.run_steps(f64::INFINITY, true, u64::MAX);
+        assert_eq!(fixed.stats.direct_steps, 0);
+    }
+
+    #[test]
+    fn null_reactions_are_not_simulated() {
+        // A + B -> A + B (fast, no net change), A -> B
+        let specs = vec![(vec![0, 1], vec![1, 0], 1000.0), (vec![0], vec![1], 1.0)];
+        let mut sim = Simulator::new(2, &specs, vec![1000, 1000], Some(1), Method::Leap, Params::default()).unwrap();
+        assert_eq!(sim.crn.num_reactions(), 1);
+        sim.run_steps(f64::INFINITY, true, u64::MAX);
+        assert_eq!(sim.config, vec![0, 2000]);
+        assert_eq!(sim.stats.reactions, 1000);
+        // invalid null reactions are still rejected
+        assert!(Simulator::new(2, &[(vec![5], vec![5], 1.0)], vec![1, 1], None, Method::Leap, Params::default()).is_err());
     }
 
     /// A -> 0 from n: A(t) ~ Binomial(n, e^{-t}). Check the mean and variance of A(t) for

@@ -8,6 +8,9 @@ class LeapSimulator:
     are lists of species indices (with repetition, so ``2A`` is ``[a, a]``) and ``rate`` is the rate
     constant already divided by ``volume ** (order - 1)``. The propensity of a reaction is ``rate`` times
     the product over reactant species of the falling factorial ``x (x-1) ... (x-m+1)``.
+
+    Reactions with no net change (such as ``A -> A``) cannot change the configuration, so they are not
+    simulated; :meth:`propensities` and :meth:`propensity_bounds` list the remaining reactions, in order.
     """
 
     def __init__(
@@ -19,6 +22,7 @@ class LeapSimulator:
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
+        direct_threshold: float = 5.0,
     ) -> None: ...
     def run(self, t_max: float, max_wallclock_time: float | None = None, stop_when_silent: bool = False) -> None:
         """
@@ -72,6 +76,12 @@ class LeapSimulator:
     """Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice."""
     small_multinomial_threshold: int
     """Maximum number of guaranteed reactions sampled by individual draws rather than sequential binomials."""
+    direct_threshold: float
+    """Below this expected number of reactions per batch, Gillespie steps are used instead of batches (0: batches only)."""
+    @property
+    def in_direct_mode(self) -> bool:
+        """True while Gillespie steps are used because batches would be short."""
+        ...
     @property
     def next_batch_length(self) -> int:
         """The batch length the adaptive controller will try next."""

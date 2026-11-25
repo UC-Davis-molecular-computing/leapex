@@ -135,6 +135,7 @@ class Simulation:
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
+        direct_threshold: float = 5.0,
     ) -> None:
         """
         Initialize a Simulation.
@@ -172,6 +173,15 @@ class Simulation:
 
             batch_length: If given, every batch uses exactly this ``L`` instead of choosing it
                 adaptively (for testing; any value is correct, but most are slow).
+
+            direct_threshold: Tuning parameter (it never affects correctness): while the expected
+                number of reactions per batch is below this -- typically because some species with
+                a large share of the total propensity has a small count -- leap simulates with
+                Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
+                disables this (batches only). Defaults to 5.
+
+        Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) cannot change the
+        configuration, so they are not simulated (and not counted in :data:`Simulation.stats`).
         """
         if continuous_time is False:
             raise ValueError("leap simulates CRNs in continuous time only; continuous_time must be None or True")
@@ -219,6 +229,7 @@ class Simulation:
             target_exceptions=target_exceptions,
             max_batch_length=max_batch_length,
             batch_length=batch_length,
+            direct_threshold=direct_threshold,
         )
         self.initialize_simulator(init_array)
 
