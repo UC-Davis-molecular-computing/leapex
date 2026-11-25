@@ -53,20 +53,20 @@ measured on one core of an AMD Ryzen 9 7940HS (Zen 4) laptop (Windows 11), batss
 ## How it works
 
 Each reaction's propensity is bounded above and below by constants $l_r \le a_r(x) \le u_r$ valid for
-every configuration $x$ reachable within the next $L$ reactions. Think of a Poisson clock ticking at
-rate $U = \sum_r u_r$. Each tick is, with constant probability $l_r/U$, a *guaranteed* occurrence of
-reaction $r$, and otherwise an *exceptional* tick whose outcome (some reaction, or nothing) depends on
+every configuration $x$ reachable within the next $L$ reactions. Think of a Poisson clock ringing at
+rate $U = \sum_r u_r$. Each ring is, with constant probability $l_r/U$, a *guaranteed* occurrence of
+reaction $r$, and otherwise an *exceptional* ring whose outcome (some reaction, or nothing) depends on
 the current configuration. This is ordinary Poisson thinning, so it reproduces Gillespie kinetics
 exactly. Because the guaranteed probabilities do not depend on the configuration:
 
-* the number of guaranteed reactions before the first exceptional tick is **geometric**,
+* the number of guaranteed reactions before the first exceptional ring is **geometric**,
 * their reaction counts are **one multinomial** sample (their order never matters),
 * the elapsed time is **one Erlang** (gamma) sample,
-* the single exceptional tick is then resolved in the configuration where it occurs.
+* the single exceptional ring is then resolved in the configuration where it occurs.
 
 A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
 with $L = \Theta(\sqrt N)$ it contains $\Theta(\sqrt N)$ of them. Stopping at an exact time (e.g. to
-record the history) needs no rejection sampling: given the time of the last tick, the earlier ticks are
+record the history) needs no rejection sampling: given the time of the last ring, the earlier rings are
 uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
 are small, batches get short; once a batch would yield fewer than about 5 reactions, leap takes ordinary
 Gillespie steps instead (also exact, and cheaper there), so it is never much slower than Gillespie.
@@ -75,7 +75,9 @@ Unlike batss, leap does not transform the CRN, so there are no filler species, n
 collision sampling, and no hypoexponential distributions — and no `f128` or other extended-precision
 arithmetic: differences of propensities are computed by a telescoping sum with no subtractive
 cancellation, so plain `f64` suffices and leap builds on stable Rust. See [ALGORITHM.md](ALGORITHM.md)
-for the precise algorithm, the argument that it is exact, the numerics, and the complexity analysis.
+for an informal overview with a worked example, the precise algorithm, the argument that it is exact,
+the numerics, the complexity analysis, and a comparison with related exact algorithms (RSSA, ER-leap
+and batss) and with approximate ones such as [tau-leaping](https://en.wikipedia.org/wiki/Tau-leaping).
 
 ## Usage
 
@@ -90,7 +92,8 @@ code written for batss typically runs unchanged with `from leap import ...`.
 * **Rate constants** use the mass-action convention with volume: a reaction with $o$ reactants has its
   rate constant divided by `volume ** (o-1)`, and `volume` defaults to the total initial count $n$, which
   keeps the time scale independent of $n$. The propensity of e.g. $2A + B \to \cdots$ with rate constant
-  $k$ is $\frac{k}{V^2} \#A(\#A-1)\#B$ (the same convention as batss and rebop).
+  $k$ is $\frac{k}{V^2} x_A(x_A-1)x_B$, where $x_A$ and $x_B$ are the counts of $A$ and $B$ (the same
+  convention as batss and rebop).
 * **`Simulation(init_config, reactions, seed=None, volume=None, time_units=None)`**, then
   **`sim.run(run_until, history_interval)`**. `run_until` is an amount of time, or a function of the
   configuration dict that returns `True` when the run should stop, or `None` to run until no reaction is
@@ -101,7 +104,7 @@ code written for batss typically runs unchanged with `from leap import ...`.
   of the configuration `time` units in the future (computed in Rust; the simulation itself is unchanged).
 * **Snapshots** (`leap.snapshot.StatePlotter`, `HistoryPlotter`, `TimeUpdate`) and `sim.snapshot_slider()`
   work as in batss.
-* **`sim.stats`** reports the work done: batches, reactions, exceptional ticks, and so on.
+* **`sim.stats`** reports the work done: batches, reactions, exceptional rings, and so on.
 
 ### Differences from batss
 
@@ -122,7 +125,7 @@ code written for batss typically runs unchanged with `from leap import ...`.
   reactions of any order (batss's conversion is right only for bimolecular reactions, and it rejects
   them on unimolecular ones), and `None` works on either side of `>>` and `|`.
 * Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, the expected
-  number of exceptional ticks per batch that the batch-length controller aims for), `direct_threshold`
+  number of exceptional rings per batch that the batch-length controller aims for), `direct_threshold`
   (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
   `max_batch_length`, and `batch_length` (a fixed batch length, for testing); batch lengths are limited
   to $2^{40}$.
@@ -162,4 +165,4 @@ settings that force each branch of the algorithm (adaptive and fixed batch lengt
 $10^4$, many intermediate stops), and against an independent Gillespie implementation (rebop).
 [`scripts/mutation_test.py`](scripts/mutation_test.py) checks that these tests catch deliberately
 introduced subtle bugs (e.g. a clock running 2% fast, bounds valid for one reaction too few, an
-off-by-one in a tick count): every mutant is caught.
+off-by-one in a ring count): every mutant is caught.

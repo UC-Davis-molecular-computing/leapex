@@ -1,72 +1,179 @@
 # The leap algorithm
 
-This document specifies the algorithm implemented by `leap`, argues that it is **exact** (it samples
-from precisely the same distribution as Gillespie's stochastic simulation algorithm), and records the
-numerical and engineering decisions made in the implementation. It is the reference for the Rust core
-in [`src/`](src/).
+This document explains the algorithm implemented by `leap`, first informally and then precisely. It
+argues that the algorithm is **exact** (it samples from precisely the same distribution as Gillespie's
+stochastic simulation algorithm), compares it with related exact algorithms, and records the numerical
+and engineering decisions made in the implementation. It is the reference for the Rust core in
+[`src/`](src/). A table of all symbols and terms is at the end.
 
 The algorithm was proposed in a conversation about combining three ideas: the propensity bounds of
-ER-leap (Mjolsness et al., "Exact accelerated stochastic simulation of chemical reaction networks" /
-"exact R-leap"), the Poisson-thinning interpretation of rejection-based SSA (Thanh, Priami & Zunino,
-"Efficient rejection-based simulation of biochemical reactions with stochastic noise and delays",
-J. Chem. Phys. 2014), and the "sample how far you get before the first problem, then handle the
-problem individually" strategy of batching population-protocol simulators (Berenbrink et al.;
-Petrack & Doty, arXiv:2508.04079, implemented in [`batss`](https://github.com/UC-Davis-molecular-computing/batss)).
+ER-leap ([Mjolsness et al. 2009](https://doi.org/10.1063/1.3078490)), the Poisson-thinning view of the
+rejection-based SSA ([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.4896985)), and the "sample
+how far you get before the first problem, then handle the problem individually" strategy of batching
+simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/abs/2005.03584)) and for
+CRNs ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079), implemented in
+[`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leap with each of them.
 
 Unlike `batss`, `leap` never transforms the CRN: there are no filler species, no uniformization of
 reaction orders, no passive reactions, no collision sampling, and no hypoexponential distributions.
 Every reaction it counts is a reaction of the original CRN.
 
+## Overview
+
+**Gillespie's algorithm, and why it is slow for large counts.** Gillespie's direct method simulates a
+CRN one reaction at a time. Each step computes every reaction's *propensity* (the rate at which that
+reaction occurs in the current configuration), picks the next reaction with probability proportional to
+its propensity, advances time by an exponentially distributed amount whose rate is the total propensity,
+applies the reaction, and repeats. A CRN with $n$ molecules typically undergoes $\Theta(n)$ reactions per
+unit time, so simulating a fixed span of time takes $\Theta(n)$ steps.
+
+**The observation.** When counts are large, one reaction changes them by only a few molecules, and so
+changes every propensity very little. Over the next $L$ reactions, whichever they turn out to be, each
+count stays within a range that can be computed in advance (a *box*), so each reaction $r$'s propensity
+stays between a lower bound $l_r$ and an upper bound $u_r$ (§2). If the propensities stayed exactly
+constant, the next $L$ reactions would be independent draws, and a single multinomial sample would say
+how many times each reaction occurred among them. The bounds let leap do almost that, and exactly.
+
+**Guaranteed and exceptional rings.** Imagine a single clock that rings at random times at rate
+$U = \sum_r u_r$, fast enough for every reaction to run at its largest possible propensity. Each ring is
+an opportunity for a reaction, resolved as follows:
+
+* With probability $l_r/U$ the ring is a **guaranteed ring** of reaction $r$, and $r$ occurs. This needs
+  no information about the current configuration, because $r$ has propensity at least $l_r$ everywhere in
+  the box.
+* Otherwise (probability $\delta = D/U$, where $D = \sum_r (u_r - l_r)$ is the total slack between the
+  bounds) the ring is **exceptional**. Overall, a ring is an exceptional ring that fires reaction $r$ with
+  probability $(a_r(x) - l_r)/U$, which depends on the current configuration $x$; an exceptional ring
+  that fires nothing is a **dummy**.
+
+This simulates the CRN exactly: at every moment, reaction $r$ fires at rate $U$ times the probability
+that a ring fires it, $U \cdot a_r(x)/U = a_r(x)$, which is its propensity (§3).
+
+**Batches.** Whether a ring is guaranteed or exceptional, and which reaction a guaranteed ring fires, are
+random choices whose odds do not depend on the configuration. So leap never simulates the guaranteed
+rings one at a time. The number $G$ of guaranteed rings before the first exceptional one is a single
+geometric sample. How many of them fire each reaction is a single multinomial sample, and their order
+does not matter, because applying a reaction just adds its change vector to the counts. And since the
+rings form a Poisson process, the time of the last ring is a single gamma (Erlang) sample. Only the
+exceptional ring needs the actual configuration; leap resolves it individually, and the batch ends
+there. A **batch** is therefore: up to $L$ guaranteed reactions applied all at once, followed by at most
+one exceptional ring, at the cost of a few random variates.
+
+**An example.** Take the decay $A \to \emptyset$ with rate constant 1, so its propensity is the count
+$x_A$, starting from 10,000 molecules of $A$, with batches of at most $L = 101$ reactions. Bounds are
+needed only where the clock rings, and at most 100 reactions precede any ring of a batch, so at every
+ring $9900 \le x_A \le 10000$: the box is $[9900, 10000]$, $l = 9900$ and $u = U = 10000$. Each ring is
+guaranteed with probability 0.99 and exceptional with probability $\delta = 0.01$. A batch draws the
+number $G$ of guaranteed rings before the first exceptional one. If $G \ge 101$, the batch consists of 101
+guaranteed reactions, and $x_A$ decreases by 101 in one step. Otherwise $x_A$ decreases by $G$ and the
+batch ends with the exceptional ring, at which the true propensity is $10000 - G$: the ring is a reaction
+with probability $(a - l)/(u - l) = (100 - G)/100$, and otherwise a dummy, after which leap takes one
+ordinary Gillespie step so that every batch makes progress. The elapsed time is one gamma variate. A batch
+contains about 64 reactions on average, each of which would have been a separate step of Gillespie's
+algorithm. With $10^6$ molecules, $L \approx 1000$ and a batch contains about 633 reactions: the number of
+reactions per batch grows like the square root of the counts.
+
+**Choosing the batch length.** Longer batches can contain more reactions, but they need a wider box,
+which makes exceptional rings more frequent and ends batches sooner. The best compromise is about one
+expected exceptional ring per batch (§5). It makes $L$, and the number of reactions per batch, grow like
+$\sqrt N$, where $N$ is the scale of the counts that the propensities depend on. When a batch would
+contain only a few reactions, because some count that matters is small, leap takes ordinary Gillespie
+steps instead.
+
+**Why it is exact.** Running a clock faster than any reaction and letting some of its rings do nothing
+is *uniformization*, a standard exact construction for continuous-time Markov chains. Batching changes
+only the order in which the random choices are sampled, not their joint distribution, and stopping at a
+prescribed time is handled exactly as well (§4). Nothing is approximated, and nothing is rejected and
+retried.
+
 ## 1. Model and conventions
 
-A CRN has species $1,\dots,q$ and reactions $1,\dots,m$. Reaction $r$ has reactant multiplicities
-$m_{r,s}$, net change vector $\nu_r \in \mathbb{Z}^q$, order $o_r = \sum_s m_{r,s}$, and user rate
-constant $k_r$. With volume $V$ (default: total initial count $n$, as in `batss`), its propensity in
-configuration $x \in \mathbb{N}^q$ is
+A CRN has species $1, \dots, q$ and reactions $1, \dots, m$. Reaction $r$ consumes $m_{r,s}$ molecules of
+species $s$ (its *reactant multiplicities*), changes the counts by its *net change vector*
+$\nu_r \in \mathbb{Z}^q$ (products minus reactants), has *order* $o_r = \sum_s m_{r,s}$ (the number of
+reactant molecules), and has user rate constant $k_r$. A *configuration* $x \in \mathbb{N}^q$ gives the
+count of every species. With volume $V$ (default: total initial count $n$, as in `batss`), the
+propensity of reaction $r$ in configuration $x$ is
 
-$$a_r(x) = c_r \prod_s x_s^{\underline{m_{r,s}}}, \qquad c_r = \frac{k_r}{V^{\,o_r-1}},$$
+```math
+a_r(x) = c_r \prod_s x_s^{\underline{m_{r,s}}}, \qquad c_r = \frac{k_r}{V^{o_r-1}},
+```
 
-where $x^{\underline{m}} = x(x-1)\cdots(x-m+1)$ is the falling factorial. This is the convention of
-both `batss` and `rebop` (e.g. $2A \to \dots$ has propensity $c\,A(A-1)$; verified empirically for
-`batss`). Total propensity: $A(x) = \sum_r a_r(x)$. Rate constants must be finite and nonnegative and
-the volume finite and positive (if the default $V = n$ would be $0$, the user must give $V$).
+where $x^{\underline{m}} = x(x-1)\cdots(x-m+1)$ is the falling factorial. The propensity is the rate at
+which $r$ occurs: in a short time interval of length $dt$, it occurs with probability about
+$a_r(x) \cdot dt$. The falling factorial counts the ways to pick the reactant molecules one after another (for
+$2A \to \dots$, $x_A$ choices for the first $A$ and $x_A - 1$ for the second), and dividing by
+$V^{o_r-1}$ makes reactions that need several molecules to meet slower in a larger volume; with the
+default $V = n$, the time scale does not depend on $n$. This is the convention of both `batss` and
+`rebop` (e.g. $2A \to \dots$ has propensity $c_r x_A(x_A-1)$; verified empirically for `batss`). The total
+propensity $A(x) = \sum_r a_r(x)$ is the rate at which *some* reaction occurs. Rate constants must be
+finite and nonnegative and the volume finite and positive (if the default $V = n$ would be $0$, the user
+must give $V$).
 
 A reaction with $\nu_r = 0$ (such as $A \to A$ or $A + B \to A + B$) is a self-loop of the Markov chain:
-it never changes the configuration, so dropping it does not change the law of the configuration
-process, while keeping it would add to $U$ and $D$ below and shorten batches. The same holds for a
-reaction with rate constant 0 (it never fires, but would widen the box below). leap drops both kinds.
-Accordingly a configuration is *silent* when no reaction that changes it can occur.
+it can occur but never changes the configuration, so dropping it does not change the law of the
+configuration process, while keeping it would add to $U$ and $D$ below and shorten batches. The same holds
+for a reaction with rate constant 0 (it never occurs, but would widen the box below). leap drops both
+kinds. Accordingly a configuration is *silent* when no reaction that changes it can occur.
 
 It is convenient to write each propensity as a product of $o_r$ *linear factors*: one factor
-$f(x) = \max(x_s - j,\, 0)$ for every reactant copy, where $j = 0,1,\dots,m_{r,s}-1$ enumerates the
-copies of species $s$. For integer $x_s \ge 0$ the product of these clamped factors is exactly the
-falling factorial (if $x_s < m_{r,s}$ one factor is exactly $0$). Each factor is **nonnegative and
-nondecreasing** in $x_s$, hence so is $a_r$ in every coordinate.
+$f(x) = \max(x_s - j, 0)$ for every reactant copy, where $j = 0, 1, \dots, m_{r,s}-1$ enumerates the
+copies of species $s$. The factor for copy $j$ counts the molecules still available for it once copies
+$0, \dots, j-1$ have each taken one. For integer $x_s \ge 0$ the product of these clamped factors is
+exactly the falling factorial (if $x_s \lt m_{r,s}$, one factor is exactly $0$: there are not enough
+molecules for the reaction). Each factor is **nonnegative and nondecreasing** in $x_s$, hence so is $a_r$
+in every coordinate: more molecules never make a reaction less likely. This monotonicity is what makes
+the bounds of §2 cheap.
 
 ## 2. Propensity bounds over a batch
 
-Fix the configuration $x^0$ at the start of a batch and a maximum batch length $L \ge 1$ (number of
-real reactions). Let $h = L-1$ and, for each species,
+Before a batch, leap computes a box that the configuration cannot leave while the batch needs bounds,
+and bounds every propensity over that box. The batch then uses only the bounds, except at its one
+exceptional ring.
 
-$$d^-_s = \max_r \max(0, -\nu_{r,s}), \qquad d^+_s = \max_r \max(0, \nu_{r,s}),$$
+Fix the configuration $x^0$ at the start of a batch and a maximum batch length $L \ge 1$ (the number of
+real reactions the batch may contain). Let $h = L-1$ and, for each species $s$,
 
-$$x^{\mathrm{lo}}_s = \max(0,\; x^0_s - h\,d^-_s), \qquad x^{\mathrm{hi}}_s = x^0_s + h\,d^+_s$$
+```math
+d^-_s = \max_r \max(0, -\nu_{r,s}), \qquad d^+_s = \max_r \max(0, \nu_{r,s}),
+```
 
-(computed with saturating 64-bit arithmetic; a saturated corner is still a valid bound).
+the largest number of molecules of $s$ that a single reaction can remove, and the largest number it can
+add. After $h$ reactions the count of $s$ has decreased by at most $h d^-_s$ and increased by at most
+$h d^+_s$, so let
 
-Every configuration reachable from $x^0$ by at most $h$ reactions lies in the box
-$[x^{\mathrm{lo}}, x^{\mathrm{hi}}]$, so by monotonicity
+```math
+x^{\mathrm{lo}}_s = \max(0,\; x^0_s - h\,d^-_s), \qquad x^{\mathrm{hi}}_s = x^0_s + h\,d^+_s
+```
 
-$$l_r := a_r(x^{\mathrm{lo}}) \;\le\; a_r(x) \;\le\; a_r(x^{\mathrm{hi}}) =: u_r$$
+(computed with saturating 64-bit arithmetic: a corner that would overflow is replaced by the nearest
+representable value, which is still a valid bound).
 
-for every such $x$. Define $B = \sum_r l_r$, $D = \sum_r (u_r - l_r)$, $U = B + D$ and
-$\delta = D/U$. (If $L=1$ the box is the single point $x^0$ and $l = u = a(x^0)$, $D=0$.)
+Why $h = L-1$ rather than $L$: bounds are used only at rings of the clock (§3), and the $i$-th ring of a
+batch happens after $i-1 \le L-1$ reactions. Every configuration reachable from $x^0$ by at most $h$
+reactions lies in the box $[x^{\mathrm{lo}}, x^{\mathrm{hi}}]$, so by monotonicity
+
+```math
+l_r := a_r(x^{\mathrm{lo}}) \;\le\; a_r(x) \;\le\; a_r(x^{\mathrm{hi}}) =: u_r
+```
+
+for every such $x$. Define $B = \sum_r l_r$, $D = \sum_r (u_r - l_r)$, $U = B + D$ and $\delta = D/U$.
+(If $L = 1$ the box is the single point $x^0$ and $l = u = a(x^0)$, $D = 0$.)
+
+In words: $l_r$ is a rate that reaction $r$ is guaranteed to have throughout the batch, and $u_r$ a rate
+it cannot exceed. $B$ is the total guaranteed rate, $D$ the total uncertain rate (the slack between the
+bounds), $U$ the rate of the clock of §3, and $\delta$ the fraction of its rings that are exceptional. The
+narrower the box relative to the counts, the smaller $\delta$ and the longer the batches.
 
 Catalysts are free: a species with $d^+_s = d^-_s = 0$ (e.g. the fuel species $A, B$ of the
-Brusselator) contributes no uncertainty however small its count. Species that occur in no reactant
-set do not matter at all.
+Brusselator) contributes no uncertainty however small its count, because no reaction changes it. Species
+that occur in no reactant set do not matter at all, because no propensity depends on them.
 
 ## 3. The clock construction (why it is exact)
+
+A *Poisson clock* of rate $U$ rings at random times: in any short interval of length $dt$ it rings with
+probability about $U \cdot dt$, independently of the past, so the gaps between consecutive rings are
+independent exponential random variables with mean $1/U$.
 
 Run a Poisson clock of rate $U$. At each ring, with the current configuration $x$ (which during a
 batch is always within $h$ reactions of $x^0$), draw one of the following outcomes:
@@ -77,29 +184,38 @@ batch is always within $h$ reactions of $x^0$), draw one of the following outcom
 | *exceptional* reaction $r$ | $(a_r(x) - l_r)/U$ | execute $r$ |
 | *dummy* | $(U - A(x))/U$ | nothing |
 
-These are valid probabilities precisely because of the bounds, and they sum to one. The probability
-that a ring executes reaction $r$ is $a_r(x)/U$, so reaction $r$ fires at rate
-$U \cdot a_r(x)/U = a_r(x)$: this is standard Poisson thinning (uniformization), and the resulting
-process is exactly the CTMC of the CRN.
+These are valid probabilities precisely because of the bounds ($l_r \le a_r(x) \le u_r$ for every $r$,
+so every entry is nonnegative), and they sum to one. The probability that a ring executes reaction $r$ is
+$a_r(x)/U$, so reaction $r$ occurs at rate $U \cdot a_r(x)/U = a_r(x)$: this is standard Poisson
+*thinning*, and the resulting process is exactly the continuous-time Markov chain (CTMC) of the CRN.
+(Thinning: keeping each ring of a Poisson clock independently with probability $p$ leaves a Poisson clock
+of rate $pU$. Simulating a CTMC with a clock at least as fast as every state's total rate, letting the
+surplus rings do nothing, is called *uniformization*.)
 
 Group the outcomes as **guaranteed** (total probability $B/U = 1-\delta$, independent of $x$) versus
-**exceptional** (probability $\delta$, also independent of $x$; only the *split* of an exceptional
-ring among "reaction $r$" and "dummy" depends on $x$). Consequently:
+**exceptional** (probability $\delta$, also independent of $x$; only the *split* of an exceptional ring
+among "reaction $r$" and "dummy" depends on $x$). In words: the *label* of a ring (guaranteed or
+exceptional, and for a guaranteed ring, which reaction) is drawn with odds that are fixed for the whole
+batch; only *resolving* an exceptional ring requires the current configuration. Consequently:
 
-1. The labels guaranteed/exceptional of successive rings are i.i.d. Bernoulli, so the number $G$ of
-   guaranteed rings before the first exceptional one is $\mathrm{Geometric}(\delta)$:
+1. The labels guaranteed/exceptional of successive rings are independent coin flips (i.i.d. Bernoulli),
+   so the number $G$ of guaranteed rings before the first exceptional one is $\mathrm{Geometric}(\delta)$:
    $\Pr[G \ge j] = (1-\delta)^j$.
-2. Conditioned on being guaranteed, a ring's reaction is $r$ with probability $l_r / B$,
-   independently of everything else. So the counts of the first $J$ guaranteed reactions are
-   $\mathrm{Multinomial}(J;\, l/B)$, and their order never needs to be known: only their net effect
-   $\sum_r S_r \nu_r$ on the configuration.
+2. Conditioned on being guaranteed, a ring's reaction is $r$ with probability $l_r / B$, independently
+   of everything else. So the counts of the first $J$ guaranteed reactions (how many of the $J$ are
+   reaction $r$, for each $r$) are $\mathrm{Multinomial}(J; l/B)$, and their order never needs to be
+   known: only their net effect $\sum_r S_r \nu_r$ on the configuration.
 3. Ring times are independent of the outcomes. The $k$-th ring occurs at time
-   $T_k \sim \mathrm{Gamma}(k, \text{rate } U)$ (Erlang), and conditioned on $T_k$ the earlier $k-1$
-   ring times are distributed as sorted i.i.d. $\mathrm{Uniform}(0, T_k)$ samples.
+   $T_k \sim \mathrm{Gamma}(k, \text{rate } U)$ (the Erlang distribution: a sum of $k$ independent
+   exponential gaps), and conditioned on $T_k$ the earlier $k-1$ ring times are distributed as sorted
+   i.i.d. $\mathrm{Uniform}(0, T_k)$ samples: given when the $k$-th ring happens, the earlier rings are
+   scattered uniformly before it.
 
 ## 4. One batch
 
-Given $x^0$, time $t$, end time $t_{\mathrm{end}}$ and $L$ (with $A(x^0) > 0$):
+A batch samples, in this order: how many rings it contains ($k$), when its last ring happens ($T$), how
+many times each reaction occurs among its guaranteed rings ($S$), and how its final exceptional ring, if
+any, is resolved. Given $x^0$, time $t$, end time $t_{\mathrm{end}}$ and $L$ (with $A(x^0) \gt 0$):
 
 ```
 compute l, u, B, D, U = B + D, delta = D/U
@@ -124,127 +240,153 @@ if exceptional:                                       # one ring, at the current
 ```
 
 * The two-stage choice in the exceptional branch picks "reaction $r$" with probability
-  $\frac{u_r-l_r}{D}\cdot\frac{a_r(x)-l_r}{u_r-l_r} = \frac{a_r(x)-l_r}{D}$ and "dummy" with
+  $\frac{u_r-l_r}{D} \cdot \frac{a_r(x)-l_r}{u_r-l_r} = \frac{a_r(x)-l_r}{D}$ and "dummy" with
   probability $\sum_r \frac{u_r - a_r(x)}{D} = \frac{U - A(x)}{D}$, i.e. exactly the conditional
-  distribution of an exceptional ring (this is the rejection step of RSSA). It needs $a_r(x)$ for
-  one channel only.
-* After a dummy the configuration is unchanged, so by memorylessness the remaining wait for the next
-  real reaction is $\mathrm{Exp}(A(x))$ and that reaction is $r'$ with probability $a_{r'}(x)/A(x)$:
-  one ordinary Gillespie step. Thus every batch that does not hit $t_{\mathrm{end}}$ executes at least
-  one real reaction and at most $L$.
+  distribution of an exceptional ring (this is the rejection step of RSSA, §8). The first stage picks
+  the channel whose slack the ring falls in; the second asks whether the current propensity actually
+  reaches that far into the slack. It needs $a_r(x)$ for one channel only.
+* After a dummy the configuration is unchanged, so by memorylessness (an exponential waiting time does
+  not depend on how long one has already waited) the remaining wait for the next real reaction is
+  $\mathrm{Exp}(A(x))$, and that reaction is $r'$ with probability $a_{r'}(x)/A(x)$: one ordinary
+  Gillespie step. Thus every batch that does not hit $t_{\mathrm{end}}$ executes at least one real
+  reaction and at most $L$.
 * Every ring of the batch happens in a configuration reached by at most $L-1$ reactions from $x^0$
-  (ring $i \le k \le L$ happens after $i-1$ reactions), so the bounds are valid wherever they are
-  used. The Gillespie step after a dummy uses exact propensities and needs no bounds.
-* The batch ends at a stopping time of the construction (the last real reaction, or $t_{\mathrm{end}}$),
-  so the next batch may start afresh from the current configuration with new bounds. (More precisely:
-  given the whole history of the construction, ring times and labels included, each reaction $r$ fires
-  at rate $a_r(X(t^-))$ at every instant, and every decision to end a batch or choose the next $L$ uses
-  only the past; so the concatenated batches form the CTMC.) Knowing $G \ge L$ reveals nothing about
-  rings after ring $L$ (labels are i.i.d.).
-* **Stopping at $t_{\mathrm{end}}$.** If ring $k$ falls after $t_{\mathrm{end}}$, the number of rings
-  before $t_{\mathrm{end}}$ is $\mathrm{Binomial}(k-1, (t_{\mathrm{end}}-t)/T)$ by fact 3, and all of
-  them are guaranteed. If the dummy's extra wait $Z$ overshoots, nothing else happens before
-  $t_{\mathrm{end}}$. Either way the configuration at $t_{\mathrm{end}}$ has exactly the right
-  distribution; information about the future that was sampled along the way is discarded, which is
-  harmless because the future depends on the past only through the configuration at
-  $t_{\mathrm{end}}$. No rejection sampling is involved.
+  (ring $i \le k \le L$ happens after $i-1$ reactions), so the bounds are valid wherever they are used.
+  The Gillespie step after a dummy uses exact propensities and needs no bounds.
+* The batch ends at a *stopping time* of the construction (a time decided by what has happened so far,
+  without looking ahead): the last real reaction, or $t_{\mathrm{end}}$. So the next batch may start
+  afresh from the current configuration with new bounds. (More precisely: given the whole history of the
+  construction, ring times and labels included, each reaction $r$ fires at rate $a_r(X(t^-))$ at every
+  instant, and every decision to end a batch or choose the next $L$ uses only the past; so the
+  concatenated batches form the CTMC.) Knowing $G \ge L$ reveals nothing about rings after ring $L$
+  (labels are i.i.d.).
+* **Stopping at $t_{\mathrm{end}}$.** The batch *straddles* $t_{\mathrm{end}}$ when its last ring would
+  come after $t_{\mathrm{end}}$. Then by fact 3 the number of rings before $t_{\mathrm{end}}$ is
+  $\mathrm{Binomial}(k-1, (t_{\mathrm{end}}-t)/T)$ (each of the $k-1$ earlier rings independently falls
+  before $t_{\mathrm{end}}$ with that probability), and all of them are guaranteed. If the dummy's extra
+  wait $Z$ overshoots, nothing else happens before $t_{\mathrm{end}}$. Either way the configuration at
+  $t_{\mathrm{end}}$ has exactly the right distribution; information about the future that was sampled
+  along the way is discarded, which is harmless because the future depends on the past only through the
+  configuration at $t_{\mathrm{end}}$. No rejection sampling is involved.
 * The choice of $L$ (below) depends only on $x^0$ and on earlier batches, never on randomness drawn
   in the current batch, so it cannot bias the result. Any $1 \le L \le L_{\max}$ is correct; $L$ only
   affects speed. (The cap $L_{\max} = 2^{40}$ keeps $L$ and the sampler parameters in the range where
   integer conversions are exact and the samplers' accuracy is established; see §6.)
 * With $L = 1$ the batch is exactly one Gillespie direct-method step.
-* Every guaranteed reaction has $l_r > 0$, i.e. is applicable everywhere in the box, so applying the
+* Every guaranteed reaction has $l_r \gt 0$, i.e. is applicable everywhere in the box, so applying the
   multinomial counts $S_r \nu_r$ one reaction type at a time, in any order, never makes a count
   negative (the total consumption of each species is at most what $L$ reactions can consume, which
-  the box guarantees is available). The exceptional reaction has $a_r(x) > l_r \ge 0$, and the
-  Gillespie step after a dummy has $A(x) > 0$ (either $A(x) \ge B > 0$, or $B = 0$, which forces
+  the box guarantees is available). The exceptional reaction has $a_r(x) \gt l_r \ge 0$, and the
+  Gillespie step after a dummy has $A(x) \gt 0$ (either $A(x) \ge B \gt 0$, or $B = 0$, which forces
   $G = 0$ and $x = x^0$), so both are applicable too.
 
 No step anywhere rejects-and-retries or discards a sampled reaction.
 
 ## 5. Choosing $L$
 
-The expected number of real reactions in a batch is
+The trade-off: a longer batch can contain more reactions, but it needs a wider box, so $\delta$ grows
+roughly in proportion to $L$, and a batch ends at its first exceptional ring, which comes after about
+$1/\delta$ rings. If $L \delta \ll 1$, batches almost always run to their full length $L$, and a larger
+$L$ would give longer batches at no cost. If $L \delta \gg 1$, batches almost always end at an exceptional
+ring well before $L$, and a smaller $L$ would give a narrower box, a smaller $\delta$, and therefore
+*longer* batches. The best choice lies in between, at about one expected exceptional ring per batch.
 
-$$\mathbb{E}[K] = \sum_{j=0}^{L-1} (1-\delta)^j = \frac{1-(1-\delta)^L}{\delta},$$
+Quantitatively, the number $K$ of real reactions in a batch is $\min(G+1, L)$ (ignoring
+$t_{\mathrm{end}}$): the guaranteed reactions, plus one more if the batch ends with an exceptional ring.
+Its expected value is
+
+```math
+\mathbb{E}[K] = \sum_{j=0}^{L-1} (1-\delta)^j = \frac{1-(1-\delta)^L}{\delta},
+```
 
 and a batch costs $O(m)$ regardless of $L$ (one geometric, one multinomial over the channels with
-$l_r > 0$, one gamma, at most one exceptional ring and one Gillespie step). For large counts,
-$\delta(L) \approx \kappa (L-1)$ for a state-dependent $\kappa = O(1/N)$, where $N$ is the scale of
-the relevant counts. Writing $y = L\,\delta(L)$ (the expected number of exceptional rings among $L$
-rings), $\mathbb{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$, which is maximized at $y \approx 1.26$
-and is flat near its maximum. So we aim for $L\,\delta(L) \approx c$ with a tunable target $c$
-(default $1$), giving $L = \Theta(\sqrt{N})$ and $\mathbb{E}[K] = \Theta(\sqrt{N})$ reactions per
-$O(m)$ work.
+$l_r \gt 0$, one gamma, at most one exceptional ring and one Gillespie step). For large counts,
+$\delta(L) \approx \kappa (L-1)$, where $\kappa = O(1/N)$ (the uncertainty added per reaction of
+look-ahead) depends on the state and $N$ is the scale of the relevant counts. Writing $y = L \delta(L)$
+(the expected number of exceptional rings among $L$ rings), $\mathbb{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
+which is maximized at $y \approx 1.26$ and is flat near its maximum. So we aim for $L \delta(L) \approx c$
+with a tunable target $c$ (`target_exceptions`, default $1$), giving $L = \Theta(\sqrt{N})$ and
+$\mathbb{E}[K] = \Theta(\sqrt{N})$ reactions per $O(m)$ work.
 
 The controller is multiplicative and cheap: each batch starts from the $L$ suggested by the previous
-batch; after computing the bounds it computes $y = L\delta$; if $y > 3c$ the bounds are recomputed with
+batch; after computing the bounds it computes $y = L\delta$; if $y \gt 3c$ the bounds are recomputed with
 $L \leftarrow \max(1, \min(L-1, \lfloor L\sqrt{c/y} \rfloor))$ (this is rare: only after the
 configuration changes abruptly); the suggestion for the next batch is $L \min(\sqrt{c/y}, 2)$ (or $2L$
-if $y = 0$, e.g. when $D = 0$), clamped to $[1, L_{\max}]$. The fixed point $y = c$ reaches at least
-99% of the best-$L$ value of $\mathbb{E}[K]$ on all five benchmark CRNs, and the iteration contracts
-locally whenever $y \propto L^\alpha$ with $\alpha < 4$.
+if $y = 0$, e.g. when $D = 0$), clamped to $[1, L_{\max}]$. Since $y$ grows roughly like $L^2$, the
+factor $\sqrt{c/y}$ is the correction that would bring $y$ to $c$ in one step, and the factor 2 limits
+how fast $L$ can grow. The fixed point $y = c$ reaches at least 99% of the value of $\mathbb{E}[K]$ at
+the best $L$ on all five benchmark CRNs, and the iteration contracts locally whenever
+$y \propto L^\alpha$ with $\alpha \lt 4$.
 
 ### Gillespie steps where batches would be short
 
 A batch costs several times as much as one Gillespie direct-method step (bounds, a geometric, a gamma
 and a multinomial variate, plus usually an exceptional ring), so when even the best batch yields only a
-few reactions -- typically because a species with a large share of the total propensity has a small
-count, as $X_1$ in the troughs of the Oregonator -- Gillespie steps are cheaper per reaction. Before
-each batch leap computes, from the bounds already in hand and without sampling,
-$\mathbb{E}[K] = (1-(1-\delta)^L)/\delta$. If it is below a threshold $\theta$ (default 5, measured on
-the benchmark CRNs), leap takes a block of 32 Gillespie steps instead, then evaluates the bounds again
-(which also keeps adapting the suggested $L$); it returns to batches when $\mathbb{E}[K]$ exceeds
-$1.25\,\theta$ (hysteresis). For long batches the exact evaluation is skipped: since
-$\mathbb{E}[K] \ge L(1-e^{-y})/y$ and $y \le 3c$ after the controller, $L \ge \theta\,3c/(1-e^{-3c})$
-already guarantees $\mathbb{E}[K] \ge \theta$. The decision depends only on the current configuration
-and on earlier steps, and both kinds of step are exact, so any mixture of them is exact. With
-`direct_threshold=0` leap runs the batch algorithm alone.
+few reactions (typically because a species with a large share of the total propensity has a small count,
+as $X_1$ in the troughs of the Oregonator) Gillespie steps are cheaper per reaction. Before each batch,
+leap computes $\mathbb{E}[K] = (1-(1-\delta)^L)/\delta$ from the bounds already in hand, without sampling.
+If it is below a threshold $\theta$ (`direct_threshold`, default 5, measured on the benchmark CRNs), leap
+takes a block of 32 Gillespie steps instead, then evaluates the bounds again (which also keeps adapting
+the suggested $L$). It returns to batches when $\mathbb{E}[K]$ exceeds $1.25 \theta$; the gap between the
+two thresholds (*hysteresis*) keeps leap from switching back and forth when $\mathbb{E}[K]$ hovers near
+$\theta$. For long batches the exact evaluation is skipped: since $\mathbb{E}[K] \ge L(1-e^{-y})/y$ and
+$y \le 3c$ after the controller, $L \ge 3c\theta/(1-e^{-3c})$ already guarantees
+$\mathbb{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
+and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leap runs
+the batch algorithm alone.
 
 ## 6. Numerics: why no extended precision is needed
 
-`batss` needed `f128` because it evaluated the cumulative distribution of collision-free run lengths
-in a regime where the answer is a tiny difference of huge, nearly equal quantities. Nothing here has
-that structure:
+*Cancellation* is the loss of accuracy when two nearly equal rounded numbers are subtracted: the leading
+digits cancel, and what remains is mostly rounding error. `batss` needed `f128` because it evaluated the
+cumulative distribution of collision-free run lengths in a regime where the answer is a tiny difference
+of huge, nearly equal quantities. Nothing here has that structure.
 
-* **Differences of propensities** ($u_r - l_r$ and $a_r(x) - l_r$) are never computed by subtracting
-  two rounded products. With $a_i \ge b_i \ge 0$ the linear factors at the two configurations,
+**Differences of propensities** ($u_r - l_r$ and $a_r(x) - l_r$) are small differences of large
+products, but they are never computed by subtracting two rounded products. With $a_i \ge b_i \ge 0$ the
+linear factors at the two configurations,
 
-  $$\prod_i a_i - \prod_i b_i = \sum_i \Big(\prod_{j<i} b_j\Big)(a_i - b_i)\Big(\prod_{j>i} a_j\Big),$$
+```math
+\prod_i a_i - \prod_i b_i = \sum_i \Big(\prod_{j \lt i} b_j\Big)(a_i - b_i)\Big(\prod_{j \gt i} a_j\Big).
+```
 
-  where $a_i - b_i$ is an exact integer difference and every term is nonnegative. So these
-  differences are computed to a few ulps of *relative* accuracy, are never negative, and are exactly
-  zero when the two configurations agree on the relevant species.
+The identity replaces the factors' values at one configuration by their values at the other, one factor
+at a time. Each $a_i - b_i$ is an exact integer difference and every term is nonnegative. So these
+differences are computed to a few ulps (units in the last place, about $10^{-16}$ relative for `f64`) of *relative*
+accuracy, are never negative, and are exactly zero when the two configurations agree on the relevant
+species. The other quantities are just as benign:
+
 * $\delta = D/U$ is a ratio of two such accurately computed nonnegative sums ($U = B + D$, so the
   outcome probabilities are consistent by construction).
-* $G = \lfloor \ln V / \ln(1-\delta) \rfloor$ with $V \sim \mathrm{Uniform}(0,1]$ and `ln_1p(-delta)`,
-  accurate for $\delta$ down to the smallest positive double.
+* $G = \lfloor E / (-\ln(1-\delta)) \rfloor$ with $E \sim \mathrm{Exp}(1)$, where $\ln(1-\delta)$ is
+  computed as `ln_1p(-delta)`, accurate for $\delta$ down to the smallest positive double.
 * The multinomial is sampled by conditional binomials with suffix sums of $l_r$ (no subtractive
   cancellation); gamma and exponential variates come from `rand_distr` (Marsaglia–Tsang, ziggurat).
 * Counts are exact 64-bit integers; propensities are `f64` and only need relative accuracy.
 
-**Binomial variates.** `rand_distr` 0.5.1's binomial sampler (BINV for $np < 10$, BTPE otherwise) has
-two cancellations whose error grows like $n \cdot 2^{-54}$: BINV computes $(1-p)^n$ as `q.powf(n)` with
-$q = 1-p$ already rounded, and BTPE's final test takes logarithms of ratios close to 1 that are then
-multiplied by about $n$. At $n \approx 2^{40}$ (reachable when all propensities are constant, so nothing
-limits $L$) this is an error of about $10^{-4}$ per variate; at $n = 2^{50}$ we measured 6.7% too many
-zeros. In addition its BTPE region 3 truncates left-tail candidates in $(-1, 0)$ to 0 instead of
-rejecting them (the reference algorithm takes the floor), which roughly doubles $\Pr[X=0]$ just above
-$np = 10$ (measured: $z = +61$ over $10^8$ draws). leap therefore uses a copy of that sampler
-([`src/binomial.rs`](src/binomial.rs)) with plain-`f64` fixes: $(1-p)^n = \exp(n\,\mathrm{ln1p}(-p))$, and
-$\ln(f_1/x_1)$, $\ln(z/w)$ computed as $\mathrm{ln1p}$ of exact integer differences over $x_1$, $w$;
-plus the floor in region 3 and a floating-point range check in region 4 (where upstream can panic on a
-uniform variate of exactly 0).
+**Binomial variates.** `rand_distr` 0.5.1's binomial sampler (BINV, an inversion method, for $np \lt 10$;
+BTPE, a rejection method, otherwise) has two cancellations whose error grows like $n \cdot 2^{-54}$: BINV
+computes $(1-p)^n$ as `q.powf(n)` with $q = 1-p$ already rounded, and BTPE's final test takes logarithms
+of ratios close to 1 that are then multiplied by about $n$. At $n \approx 2^{40}$ (reachable when all
+propensities are constant, so nothing limits $L$) this is an error of about $10^{-4}$ per variate; at
+$n = 2^{50}$ we measured 6.7% too many zeros. In addition its BTPE region 3 truncates left-tail candidates
+in $(-1, 0)$ to 0 instead of rejecting them (the reference algorithm takes the floor), which roughly
+doubles $\Pr[X=0]$ just above $np = 10$ (measured: $z = +61$ over $10^8$ draws). leap therefore uses a
+copy of that sampler ([`src/binomial.rs`](src/binomial.rs)) with plain-`f64` fixes:
+$(1-p)^n = \exp(n \operatorname{ln1p}(-p))$, and $\ln(f_1/x_1)$, $\ln(z/w)$ computed as
+$\operatorname{ln1p}$ of exact integer differences over $x_1$, $w$; plus the floor in region 3 and a
+floating-point range check in region 4 (where upstream can panic on a uniform variate of exactly 0).
 
 **Floating-point invariants the implementation keeps.**
 (i) The straddle test is `!(t + T < t_end)`, with the fraction $(t_{\mathrm{end}}-t)/T$ clamped to
-$[0, 1]$ (when $\mathrm{fl}(t+T) = t_{\mathrm{end}}$ but $t + T < t_{\mathrm{end}}$ exactly, the unclamped
-fraction can exceed 1; dropping a ring that falls an ulp before $t_{\mathrm{end}}$ is an ulp-level timing
-error). (ii) Categorical scans draw $V \in [0,1)$, return the first index whose running sum exceeds
-$V$ times the total (accumulated in the same order), skip zero weights, and fall back to the last positive
-weight. (iii) The multinomial skips zero weights and stops once nothing remains. (iv) $u_r - l_r$ and
-$a_r(x) - l_r$ come from one routine with identical operation order, so $0 \le a_r(x) - l_r \le u_r - l_r$
-holds exactly under rounding, and neither is ever formed by subtraction.
+$[0, 1]$ (when $\mathrm{fl}(t+T) = t_{\mathrm{end}}$ but $t + T \lt t_{\mathrm{end}}$ exactly, the
+unclamped fraction can exceed 1; dropping a ring that falls an ulp before $t_{\mathrm{end}}$ is an
+ulp-level timing error). (ii) Categorical scans draw $\xi \in [0,1)$, return the first index whose
+running sum exceeds $\xi$ times the total (accumulated in the same order), skip zero weights, and fall
+back to the last positive weight. (iii) The multinomial skips zero weights and stops once nothing
+remains. (iv) $u_r - l_r$ and $a_r(x) - l_r$ come from one routine with identical operation order, so
+$0 \le a_r(x) - l_r \le u_r - l_r$ holds exactly under rounding, and neither is ever formed by
+subtraction.
 
 The remaining floating-point error is the same kind of error (a few ulps in a probability) that any
 `f64` Gillespie implementation, including `rebop`, makes on every step.
@@ -257,14 +399,144 @@ $O(1)$ and simulates $\Theta(\sqrt N)$ reactions in expectation, so simulating $
 $O(1 + \ell/\sqrt N)$ expected time. For example, $t$ units of time of a CRN with $\Theta(n)$
 total propensity cost $O(t\sqrt n)$ rather than Gillespie's $O(t n)$. When some relevant count is
 small, $L$ shrinks automatically, and once batches would be shorter than about 5 reactions leap switches
-to Gillespie steps (§5), so it is never much slower than the direct method.
+to Gillespie steps (§5), so it is never much slower than the direct method. §8 compares this with the
+complexity of related algorithms.
 
-Compared with `batss` there is no multiplicative slowdown from passive reactions (which is what
-makes `batss` slow on the Oregonator and on order-3 CRNs such as the Brusselator), and no
-logarithmic factor from sampling collision-free run lengths. Compared with ER-leap there is no
-$O(L)$ fallback when a cheap test fails: an exceptional ring merely ends the batch early.
+## 8. Related exact algorithms
 
-## 8. Possible extensions (exact, not implemented)
+leap belongs to a family of *exact* simulation algorithms. Like Gillespie's direct method
+([Gillespie 1977](https://doi.org/10.1021/j100540a008)), each of them samples trajectories from
+precisely the distribution of the CRN's continuous-time Markov chain (the solution of its chemical master
+equation), up to floating-point rounding. That sets them apart from
+[tau-leaping](https://en.wikipedia.org/wiki/Tau-leaping) ([Gillespie 2001](https://doi.org/10.1063/1.1378322))
+and its relative R-leaping ([Auger, Chatelain & Koumoutsakos 2006](https://doi.org/10.1063/1.2218339)),
+which also execute many reactions per step, but do so by *assuming* that the propensities stay constant
+during the step (for a fixed time $\tau$, or for a fixed number $L$ of reactions). That assumption
+introduces an error that depends on the step size and does not average out over many runs, and in their
+basic forms these methods can even drive counts negative. The exact algorithms below start from the same
+intuition, that propensities change little over a short stretch of a simulation, but instead of ignoring
+the change they bound it and correct for it exactly, by rejection or by thinning.
+
+| | Gillespie direct method | RSSA | ER-leap | batss | leap |
+|---|---|---|---|---|---|
+| reactions per step | 1 | 1 | exactly $L$ | random, about $\sqrt n$ | random, about $\sqrt N$ |
+| sampled together | (nothing) | (nothing) | $L$ reactions proposed from upper bounds, accepted or rejected as a whole | a collision-free run of a transformed CRN | the guaranteed rings |
+| needs the configuration | every step | candidates that fail the cheap test (one propensity) | proposals that fail the cheap test (replay of $L$ reactions, may be rejected) | the collision | the exceptional ring (one propensity); it ends the batch |
+| work per reaction, large counts | constant | constant | about $N^{-1/3}$ | about $(\log n)/\sqrt n$, divided by the fraction of active reactions | about $N^{-1/2}$ |
+| extended precision | no | no | no | `f128` | no |
+
+Here $n$ is the total count and $N$ the scale of the counts that matter for the propensity bounds (§7).
+
+### RSSA
+
+The rejection-based SSA ([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.4896985)) simulates one
+reaction at a time, like Gillespie's algorithm, but avoids recomputing propensities after every reaction.
+It keeps a *fluctuation interval* around the configuration (for instance, each count within 10% of its
+value when the interval was set) and bounds every propensity over it, $l_r \le a_r(x) \le u_r$ in our
+notation. Each step proposes a candidate reaction $r$ with probability $u_r/U$ and accepts it with
+probability $a_r(x)/u_r$, in two stages: a uniform variate below $l_r/u_r$ accepts at once, without
+computing $a_r(x)$; otherwise $a_r(x)$ is computed and compared. Every proposal, accepted or not, takes an
+$\mathrm{Exp}(U)$ amount of time, so the time to the accepted reaction after $j$ proposals is
+$\mathrm{Erlang}(j, U)$. The bounds are recomputed only when a count leaves its interval. That is what
+saves work in large networks, where updating propensities after every reaction dominates the cost of the
+direct method. The paper also extends the method to reactions with delays.
+
+leap's clock is exactly RSSA's stream of proposals (rate $U$, reaction $r$ proposed with probability
+$u_r/U$). A guaranteed ring is a proposal accepted by RSSA's cheap test, an exceptional ring is one that
+needs $a_r(x)$, and a dummy is a rejection; leap's two-stage resolution of an exceptional ring (§4) is
+RSSA's acceptance test, restricted to proposals that failed the cheap test. The difference is what is
+done with this structure. RSSA examines proposals one at a time and checks after every reaction whether
+the configuration has left the fluctuation interval, so its cost remains proportional to the number of
+reactions. leap replaces the fluctuation interval by the box of configurations reachable within the
+batch (§2), which the configuration cannot leave while the batch needs bounds. Then the outcomes of the
+cheap test do not depend on the configuration at all, and a whole run of accepted proposals can be
+sampled at once.
+
+### ER-leap
+
+ER-leap, for "exact R-leap" ([Mjolsness, Orendorff, Chatelain & Koumoutsakos 2009](https://doi.org/10.1063/1.3078490);
+[free version](https://pmc.ncbi.nlm.nih.gov/articles/PMC2852436/)), is leap's closest relative. Each
+step executes exactly $L$ reactions, and its bounds are essentially leap's: each count after $l$ of the
+$L$ reactions is bounded by $x_s + l \min_r \nu_{r,s}$ and $x_s + l \max_r \nu_{r,s}$, which is the box of
+§2. In our notation, a step proposes the counts $S$ of its $L$ reactions from
+$\mathrm{Multinomial}(L, u/U)$ and their total duration $\tau$ from $\mathrm{Erlang}(L, B)$, and accepts
+the whole proposal at once with probability
+
+```math
+\underline{P} = \prod_r \left(\frac{l_r}{u_r}\right)^{S_r} e^{-\tau D}.
+```
+
+Otherwise it samples an order of the $L$ reactions and their individual waiting times, replays them with
+exact propensities, and then either accepts the proposal or rejects it and starts over with a new one.
+$L$ is adjusted by $\pm 1$ at a time to keep the early-acceptance probability near $1 - 1/L$, which
+balances the constant cost of a proposal against the $O(L)$ cost of a replay. Compared with leap:
+
+* **A failed cheap test.** In ER-leap it costs a replay of all $L$ reactions and may discard the whole
+  proposal; in leap it costs one propensity evaluation (plus at most one Gillespie step) and merely ends
+  the batch, so no work is ever discarded. This changes the asymptotics. ER-leap's early-rejection
+  probability $1 - \underline{P}$ is about $2L\delta$, which grows like $L^2/N$ (each of the $L$ proposed
+  reactions sees a box whose width is proportional to $L$), and keeping it near $1/L$ limits $L$ to about
+  $N^{1/3}$ and the work per reaction to about $N^{-1/3}$. The paper measured CPU times growing like
+  $n^{0.65}$ and $n^{0.58}$ on its two scaling benchmarks (a Galton–Watson process and a dimerization),
+  against $n^{0.99}$ and $n^{0.86}$ for SSA. leap expects about one exceptional ring per batch, at no
+  extra cost, so $L \approx \sqrt N$ and the work per reaction is about $N^{-1/2}$.
+* **Batch length.** An ER-leap step contains exactly $L$ reactions; a leap batch contains a random number
+  between 1 and $L$ (unless it reaches $t_{\mathrm{end}}$), because it stops at its first exceptional
+  ring.
+* **Time.** ER-leap proposes durations from an Erlang distribution with the *lower* total rate $B$ and
+  corrects for that with the factor $e^{-\tau D}$ in its acceptance probability. In leap the elapsed time
+  is simply the time of the last ring of a clock with the *upper* total rate $U$; the dummy rings absorb
+  the slack, so no correction is needed.
+* **Stopping at a prescribed time.** The order of the reactions in an ER-leap step is not sampled when
+  the step is accepted early, so the configuration at a time inside a step is not available. The paper
+  notes that observing at fixed times through such steps creates "a small but nonzero bias", which it
+  reduces by switching to single SSA steps shortly before each observation time. leap stops exactly at
+  $t_{\mathrm{end}}$ by the binomial step of §4.
+
+### batss
+
+batss ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079)) adapts the batching algorithm of
+[Berenbrink et al. (2020)](https://arxiv.org/abs/2005.03584) for population protocols. It chooses
+reactions the way a population protocol chooses interacting agents: by drawing the reactant *molecules*
+uniformly at random. For that to simulate a general CRN, batss first transforms it into a *uniformly
+reactive* CRN. A catalyst species $K$ is added to lower-order reactions so that every reaction has the
+same order. An inert species $W$ is added to products so that every reaction changes the total count by
+the same amount. And *passive* reactions, which only produce $W$, are added so that every multiset of reactants has the same total rate constant. A batch is then a
+*collision-free run*: a sequence of reactions in which no molecule takes part twice. Its length has a
+birthday-problem distribution with mean $\Theta(\sqrt n)$ and is sampled by a binary search over its
+cumulative distribution function; how many times each reaction occurs in the run is sampled by
+multivariate hypergeometric draws ($\Theta(q^o)$ of them for $q$ species and order $o$); and the
+*collision*, the first reaction that reuses a molecule, is sampled individually. Because the total
+propensity of the transformed CRN depends only on the total count, the duration of a run is a sum of
+exponentials with different rates (a hypoexponential distribution). The paper shows how to sample it
+exactly; the implementation uses a close gamma approximation, which affects only the timestamps, and
+those negligibly.
+
+batss and leap have the same overall shape. Each batch is a run of about $\sqrt n$ reactions whose order
+does not matter, sampled with a few random variates, and it ends with the first event that needs the
+actual configuration (a collision in batss, an exceptional ring in leap), which is then handled
+individually. They differ in *why* the order does not matter: in batss the reactions of a run involve
+disjoint sets of molecules, while in leap they are guaranteed reactions, whose probabilities are the same
+in every configuration the batch can reach. Consequences:
+
+* **Passive reactions.** batss spends part of every batch on passive reactions, which do not change the
+  original CRN's configuration. When the fraction of active reactions is small, as on the Oregonator
+  (whose rate constants span four orders of magnitude) and on order-3 CRNs such as the Brusselator (where
+  most possible triples of reactant species match no reaction), batss is no faster than Gillespie's
+  algorithm. leap simulates only reactions of the original CRN.
+* **What limits the batch length.** A batss run ends when a molecule is reused, which depends on the
+  total count $n$, including the added $K$ molecules. A leap batch ends when the propensities have become
+  too uncertain, which depends on the counts of the species whose changes affect propensities. Catalysts
+  cost nothing however few they are (§2), but a frequently used reactant with a small count forces short
+  batches, and then leap falls back to Gillespie steps (§5).
+* **Work per batch.** batss: $\Theta(q^o)$ hypergeometric draws, plus the binary search for the run
+  length and the duration. leap: $O(m)$ for $m$ reactions (the bounds, one multinomial over the
+  reactions, and a few scalar variates).
+* **Numerics.** batss's binary search compares a uniform variate with the cumulative distribution of
+  the run length, a tiny difference of huge, nearly equal quantities, which it evaluates in quad
+  precision (`f128`). leap needs no extended precision (§6).
+
+## 9. Possible extensions (exact, not implemented)
 
 An independent review of this design identified the following refinements. All keep the algorithm
 exact; none is needed for the benchmark CRNs, but the first matters a great deal for CRNs with
@@ -274,30 +546,31 @@ few-copy species that change rarely (genes, promoters, enzymes).
   after at most $L-1$ *guaranteed* reactions. Choose (from $x^0$ and the past only) a set $Z$ of
   reactions whose guaranteed occurrences end the batch, like an exceptional ring does. Then the box only
   needs $d^\pm_s$ over reactions outside $Z$, so species changed only by $Z$-reactions get a point box.
-  The run length becomes $\mathrm{Geometric}(q)$ with $q = (D + B_Z)/U$, the guaranteed counts are a
-  multinomial over $l_{\notin Z}$, and the batch-ending ring is a $Z$-reaction with probability
-  $B_Z/(D + B_Z)$ (chosen $\propto l_r$) or exceptional otherwise. The special case $Z = \{r : l_r = 0\}$
-  is free. Estimated gains: from about 3.5 to $\Theta(\sqrt{M})$ reactions per batch (20-200 for
-  $M = 10^3..10^5$ mRNA) on a one-gene expression model; +8% on the Oregonator (with $Z = \{2X_1 \to
-  \emptyset\}$, which alone sets $d^-_{X_1} = 2$); under 0.3% on the other benchmark CRNs.
+  The run length becomes $\mathrm{Geometric}(\delta_Z)$ with $\delta_Z = (D + B_Z)/U$, the guaranteed
+  counts are a multinomial over $l_{\notin Z}$, and the batch-ending ring is a $Z$-reaction with
+  probability $B_Z/(D + B_Z)$ (chosen $\propto l_r$) or exceptional otherwise. The special case
+  $Z = \lbrace r : l_r = 0 \rbrace$ is free. Estimated gains: from about 3.5 to $\Theta(\sqrt{M})$
+  reactions per batch (20-200 for $M$ between $10^3$ and $10^5$ mRNA) on a one-gene expression model; +8%
+  on the Oregonator (with $Z = \lbrace 2X_1 \to \emptyset \rbrace$, which alone sets $d^-_{X_1} = 2$);
+  under 0.3% on the other benchmark CRNs.
 * **A tighter scalar upper bound.** The thinning argument needs $l_r \le a_r(x)$ per channel but only
   $U \ge A(x)$ in total; $\sum_r a_r(x^{\mathrm{hi}})$ assumes every reactant is at its maximum at once,
-  which conservation laws often rule out. $U' = \min(\sum_r u_r,\, A(x^0) + h\Gamma)$, with $\Gamma$ a bound
-  on the increase of $A$ per reaction within the box, is also valid; estimated gains of 5-17% in
+  which conservation laws often rule out. $U' = \min(\sum_r u_r, A(x^0) + h\Gamma)$, with $\Gamma$ a
+  bound on the increase of $A$ per reaction within the box, is also valid; estimated gains of 5-17% in
   reactions per batch (Dimerization, Lotka-Volterra, Rössler, Brusselator), at the price of evaluating
   all $a_r(x)$ at an exceptional ring and one subtraction that is not cancellation-free (harmless).
-* **Per-species budgets** (stopping when some species has changed $h_s < h$ times) need a first-passage
+* **Per-species budgets** (stopping when some species has changed $h_s \lt h$ times) need a first-passage
   rule on the label sequence; in the Oregonator two thirds of reactions change each species, so the
   estimated gain is at most about 1.2x.
 
-## 9. How the implementation is verified
+## 10. How the implementation is verified
 
 * `tests/test_exactness.py` compares the distribution of the configuration at a fixed time with exact
   distributions (closed forms, or the CME solved by a matrix exponential) by chi-square tests, for a dozen
   CRNs with first- to third-order reactions, reversible reactions, catalysts, null reactions and open
-  systems, each under settings that force every branch: the default, batches only, fixed $L \in
-  \{2, 9, 10^4\}$, a large $c$, and the reference Gillespie method; also with many intermediate stops, and
-  against rebop.
+  systems, each under settings that force every branch: the default, batches only, fixed
+  $L \in \lbrace 2, 9, 10^4 \rbrace$, a large $c$, and the reference Gillespie method; also with many
+  intermediate stops, and against rebop.
 * `scripts/mutation_test.py` builds variants of the batch step with deliberately introduced subtle bugs
   (a clock 2% fast, bounds valid for one reaction too few, an off-by-one in the ring count, ring times
   before the stop that are not quite uniform, ...) and checks that the exactness tests catch every one.
@@ -305,5 +578,61 @@ few-copy species that change rarely (genes, promoters, enzymes).
   cancellation-free differences at counts near $10^{15}$, and the samplers (including the binomial
   regressions of §6).
 * An independent review re-derived the exactness argument, brute-forced the bounds over about 24,000
-  small CRN/state/$L$ cases with exact integers, and compared a separate transcription of §4-§5 with exact
-  CME distributions over about $10^8$ sample paths, finding no discrepancy.
+  small cases (a CRN, a configuration and an $L$) with exact integers, and compared a separate
+  transcription of §4-§5 with exact CME distributions over about $10^8$ sample paths, finding no discrepancy.
+
+## Notation and terms
+
+| symbol or term | meaning |
+|---|---|
+| $q$, $m$ | number of species; number of reactions |
+| $x$, $x_s$ | configuration (the counts of all species); count of species $s$ |
+| $n$ | total initial count |
+| $V$ | volume (default $n$) |
+| $k_r$, $c_r$ | rate constant given by the user; $c_r = k_r/V^{o_r-1}$ |
+| $m_{r,s}$, $o_r$ | molecules of species $s$ consumed by reaction $r$; their total over $s$ (the order of $r$) |
+| $\nu_r$ | net change vector of $r$: what one occurrence of $r$ adds to $x$ |
+| $a_r(x)$, $A(x)$ | propensity of $r$ (the rate at which $r$ occurs in configuration $x$); total propensity |
+| linear factor | $\max(x_s - j, 0)$, the number of molecules available for the $j$-th reactant copy of $s$ |
+| $L$, $h$ | batch length (the most real reactions a batch may contain); $h = L-1$, the most reactions that precede any ring of the batch |
+| $d^-_s$, $d^+_s$ | the largest number of molecules of $s$ that one reaction can remove; that it can add |
+| box $[x^{\mathrm{lo}}, x^{\mathrm{hi}}]$ | contains every configuration reachable from $x^0$ by at most $h$ reactions |
+| $l_r$, $u_r$ | propensity of $r$ at the low and high corners of the box: a rate $r$ is guaranteed to have, and one it cannot exceed, during the batch |
+| $B$, $D$, $U$ | total guaranteed rate $\sum_r l_r$; total slack $\sum_r (u_r - l_r)$; clock rate $B + D$ |
+| $\delta$ | $D/U$, the probability that a ring is exceptional |
+| ring | an event of the Poisson clock of rate $U$: an opportunity for a reaction |
+| guaranteed ring | a ring that fires reaction $r$ (probability $l_r/U$) whatever the configuration in the box |
+| exceptional ring | a ring (probability $\delta$) whose outcome depends on the current configuration; it ends the batch |
+| dummy | an exceptional ring that fires no reaction; leap follows it with one Gillespie step |
+| $G$ | number of guaranteed rings before the first exceptional one, $\mathrm{Geometric}(\delta)$ |
+| $k$ | number of rings in a batch, $\min(G+1, L)$ |
+| $T$ | time from the start of a batch to its last ring, $\mathrm{Gamma}(k, U)$ |
+| $J$, $S_r$ | number of guaranteed reactions applied; how many of them are reaction $r$ (multinomial) |
+| $t_{\mathrm{end}}$, $M$ | the time to stop at; the number of rings before it when a batch straddles it (binomial) |
+| $K$ | number of real reactions in a batch |
+| $y$ | $L\delta$, the expected number of exceptional rings among $L$ rings |
+| $c$ | the target for $y$ (`target_exceptions`, default 1) |
+| $\kappa$, $N$ | $\delta \approx \kappa (L-1)$; $N$ is the scale of the counts that matter, and $\kappa = O(1/N)$ |
+| $\theta$ | `direct_threshold` (default 5): below this many expected reactions per batch, leap takes Gillespie steps |
+| $L_{\max}$ | $2^{40}$, the largest batch length |
+
+## References
+
+* D. T. Gillespie. Exact stochastic simulation of coupled chemical reactions. *J. Phys. Chem.* 81:2340–2361,
+  1977. [doi:10.1021/j100540a008](https://doi.org/10.1021/j100540a008)
+* D. T. Gillespie. Approximate accelerated stochastic simulation of chemically reacting systems.
+  *J. Chem. Phys.* 115:1716–1733, 2001. [doi:10.1063/1.1378322](https://doi.org/10.1063/1.1378322)
+  (tau-leaping; see also [Wikipedia](https://en.wikipedia.org/wiki/Tau-leaping))
+* A. Auger, P. Chatelain, P. Koumoutsakos. R-leaping: Accelerating the stochastic simulation algorithm by
+  reaction leaps. *J. Chem. Phys.* 125:084103, 2006. [doi:10.1063/1.2218339](https://doi.org/10.1063/1.2218339)
+* E. Mjolsness, D. Orendorff, P. Chatelain, P. Koumoutsakos. An exact accelerated stochastic simulation
+  algorithm. *J. Chem. Phys.* 130:144110, 2009. [doi:10.1063/1.3078490](https://doi.org/10.1063/1.3078490)
+  ([PMC2852436](https://pmc.ncbi.nlm.nih.gov/articles/PMC2852436/)) (ER-leap)
+* V. H. Thanh, C. Priami, R. Zunino. Efficient rejection-based simulation of biochemical reactions with
+  stochastic noise and delays. *J. Chem. Phys.* 141:134116, 2014.
+  [doi:10.1063/1.4896985](https://doi.org/10.1063/1.4896985) (RSSA)
+* P. Berenbrink, D. Hammer, D. Kaaser, U. Meyer, M. Penschuck, H. Tran. Simulating population protocols in
+  sub-constant time per interaction. *ESA 2020*, LIPIcs 173, 16:1–16:22.
+  [arXiv:2005.03584](https://arxiv.org/abs/2005.03584)
+* J. Petrack, D. Doty. Exactly simulating stochastic chemical reaction networks in sub-constant time per
+  reaction. Preprint, 2025. [arXiv:2508.04079](https://arxiv.org/abs/2508.04079) (batss)

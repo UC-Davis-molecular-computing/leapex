@@ -84,3 +84,18 @@ python scripts/make_benchmark_notebook.py     # benchmark/benchmark.ipynb (reads
 ```
 
 Pass `--no-execute` to only write the cells.
+
+## Math in Markdown files
+
+GitHub's Markdown renderer processes backslash escapes *inside* `$...$` and `$$...$$` before MathJax
+sees them, so `\;` becomes `;`, `\,` becomes `,`, `\{` becomes `{`, and so on, while VS Code's preview
+(KaTeX) renders them as intended. To keep `README.md` and `ALGORITHM.md` correct in both:
+
+* inside `$...$`, never put a backslash before punctuation: drop spacing commands such as `\,` and `\;`,
+  write `\lbrace`, `\rbrace` for braces, and `\lt`, `\gt` for `<`, `>` (GitHub escapes those twice);
+* write display math as a ```` ```math ```` fenced block, not `$$...$$`, and not inside a list item
+  (GitHub's renderer emits a fenced block there as code); fenced blocks are passed to MathJax verbatim;
+* do not start inline math right after `-` or `/` (GitHub then leaves `$...$` as text).
+
+To check a change, render the file with GitHub's API (`gh api markdown -F text=@ALGORITHM.md -f mode=gfm`)
+and compare the TeX inside the `<math-renderer>` elements with the source.
