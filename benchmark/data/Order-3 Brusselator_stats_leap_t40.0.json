@@ -3,7 +3,7 @@
   "batch_length_sum": 0,
   "batches": 0,
   "bound_recomputations": 0,
-  "direct_steps": 30602,
+  "direct_steps": 30601,
   "dummies": 0,
   "exceptional_reactions": 0,
   "exceptional_rings": 0,
@@ -48,16 +48,16 @@
   "reactions": 29862996
  },
  "1000000": {
-  "batch_length_sum": 472403136,
-  "batches": 758764,
+  "batch_length_sum": 472204104,
+  "batches": 758620,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 240368,
-  "exceptional_reactions": 239317,
-  "exceptional_rings": 479685,
-  "gillespie_steps": 240464,
-  "guaranteed_reactions": 298355885,
-  "reactions": 298835666
+  "dummies": 240165,
+  "exceptional_reactions": 239679,
+  "exceptional_rings": 479844,
+  "gillespie_steps": 240261,
+  "guaranteed_reactions": 298067635,
+  "reactions": 298547575
  },
  "10000000": {
   "batch_length_sum": 4727794426,
