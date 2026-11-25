@@ -65,7 +65,9 @@ exactly. Because the guaranteed probabilities do not depend on the configuration
 A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
 with $L = \Theta(\sqrt N)$ it contains $\Theta(\sqrt N)$ of them. Stopping at an exact time (e.g. to
 record the history) needs no rejection sampling: given the time of the last tick, the earlier ticks are
-uniformly distributed, so the number before the stopping time is binomial.
+uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
+are small, batches get short; once a batch would yield fewer than about 5 reactions, leap takes ordinary
+Gillespie steps instead (also exact, and cheaper there), so it is never much slower than Gillespie.
 
 Unlike batss, leap does not transform the CRN, so there are no filler species, no passive reactions, no
 collision sampling, and no hypoexponential distributions — and no `f128` or other extended-precision
@@ -111,8 +113,11 @@ code written for batss typically runs unchanged with `from leap import ...`.
 * `sample_future_configuration` leaves the simulation's configuration unchanged, and
   `sample_silence_time` is implemented.
 * Some CRNs that batss cannot simulate work fine, e.g. $2A \to \emptyset$.
+* Reactions with no net change (e.g. $A \to A$, $A + B \to A + B$) cannot change the configuration, so
+  they are not simulated or counted; a configuration is *silent* when no reaction that changes it can occur.
 * Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, the expected
-  number of exceptional ticks per batch that the batch-length controller aims for),
+  number of exceptional ticks per batch that the batch-length controller aims for), `direct_threshold`
+  (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
   `max_batch_length`, and `batch_length` (a fixed batch length, for testing).
 
 ## Examples and benchmarks
