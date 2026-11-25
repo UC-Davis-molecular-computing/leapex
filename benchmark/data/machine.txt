@@ -1,5 +1,5 @@
 platform: Windows-11-10.0.26300-SP0
-processor: AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD (16 logical CPUs)
+processor: AMD Ryzen 9 7940HS w/ Radeon 780M Graphics (16 logical CPUs)
 python: 3.12.3
 leap: 0.1.0
 batss: 1.0.4

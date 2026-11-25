@@ -1,39 +1,51 @@
-| CRN                 |           n |   leap (s) |   batss (s) |   rebop (s) |   leap vs batss |   leap vs rebop |
-|:--------------------|------------:|-----------:|------------:|------------:|----------------:|----------------:|
-| Dimerization        |         100 |        nan |   5.49e-05  |   0.0007009 |             nan |             nan |
-| Dimerization        |        1000 |        nan |   0.0002962 |   0.0008623 |             nan |             nan |
-| Dimerization        |       10000 |        nan |   0.001032  |   0.0006878 |             nan |             nan |
-| Dimerization        |      100000 |        nan |   0.002047  |   0.001311  |             nan |             nan |
-| Dimerization        |     1000000 |        nan |   0.005641  |   0.005531  |             nan |             nan |
-| Dimerization        |    10000000 |        nan |   0.04009   |   0.04935   |             nan |             nan |
-| Dimerization        |   100000000 |        nan |   0.1493    |   0.5077    |             nan |             nan |
-| Dimerization        |  1000000000 |        nan |   0.9815    |   7.294     |             nan |             nan |
-| Dimerization        | 10000000000 |        nan |   5.337     | 122.8       |             nan |             nan |
-| Lotka Volterra      |         100 |        nan |   0.0001423 |   0.0004865 |             nan |             nan |
-| Lotka Volterra      |        1000 |        nan |   0.0007872 |   0.0004925 |             nan |             nan |
-| Lotka Volterra      |       10000 |        nan |   0.002363  |   0.0006842 |             nan |             nan |
-| Lotka Volterra      |      100000 |        nan |   0.004824  |   0.00218   |             nan |             nan |
-| Lotka Volterra      |     1000000 |        nan |   0.03093   |   0.01663   |             nan |             nan |
-| Lotka Volterra      |    10000000 |        nan |   0.1022    |   0.1615    |             nan |             nan |
-| Lotka Volterra      |   100000000 |        nan |   0.4089    |   1.604     |             nan |             nan |
-| Lotka Volterra      |  1000000000 |        nan |   2.749     |  18.87      |             nan |             nan |
-| Lotka Volterra      | 10000000000 |        nan |  14.21      | nan         |             nan |             nan |
-| Rössler-Willamowski |         100 |        nan |   0.007334  |   0.003731  |             nan |             nan |
-| Rössler-Willamowski |        1000 |        nan |   0.0579    |   0.03102   |             nan |             nan |
-| Rössler-Willamowski |       10000 |        nan |   0.5264    |   0.289     |             nan |             nan |
-| Rössler-Willamowski |      100000 |        nan |   2.077     |   2.93      |             nan |             nan |
-| Rössler-Willamowski |     1000000 |        nan |   5.455     |  29.46      |             nan |             nan |
-| Rössler-Willamowski |    10000000 |        nan |  28.01      | nan         |             nan |             nan |
-| Oregonator          |         100 |        nan |   3.68e-05  |   0.0006264 |             nan |             nan |
-| Oregonator          |        1000 |        nan |   0.0006419 |   0.001234  |             nan |             nan |
-| Oregonator          |       10000 |        nan |   0.01813   |   0.007927  |             nan |             nan |
-| Oregonator          |      100000 |        nan |   0.1054    |   0.06526   |             nan |             nan |
-| Oregonator          |     1000000 |        nan |   1.132     |   0.7255    |             nan |             nan |
-| Oregonator          |    10000000 |        nan |  11.47      |   7.403     |             nan |             nan |
-| Oregonator          |   100000000 |        nan |  91.32      |  83.25      |             nan |             nan |
-| Order-3 Brusselator |         100 |        nan |   0.002033  |   0.001978  |             nan |             nan |
-| Order-3 Brusselator |        1000 |        nan |   0.01294   |   0.008752  |             nan |             nan |
-| Order-3 Brusselator |       10000 |        nan |   0.1138    |   0.07464   |             nan |             nan |
-| Order-3 Brusselator |      100000 |        nan |   0.9161    |   0.7948    |             nan |             nan |
-| Order-3 Brusselator |     1000000 |        nan |   9.159     |   7.752     |             nan |             nan |
-| Order-3 Brusselator |    10000000 |        nan |  92.89      |  77.23      |             nan |             nan |
+| CRN                 |             n |   leap (s) |   batss (s) |   rebop (s) |   leap vs batss |   leap vs rebop |
+|:--------------------|--------------:|-----------:|------------:|------------:|----------------:|----------------:|
+| Dimerization        |           100 |  6.5e-06   |   5.49e-05  |   0.0007009 |          8.446  |         107.8   |
+| Dimerization        |          1000 |  1.27e-05  |   0.0002962 |   0.0008623 |         23.32   |          67.9   |
+| Dimerization        |         10000 |  3.17e-05  |   0.001032  |   0.0006878 |         32.56   |          21.7   |
+| Dimerization        |        100000 |  9.48e-05  |   0.002047  |   0.001311  |         21.6    |          13.83  |
+| Dimerization        |       1000000 |  0.0002936 |   0.005641  |   0.005531  |         19.21   |          18.84  |
+| Dimerization        |      10000000 |  0.0009087 |   0.04009   |   0.04935   |         44.12   |          54.31  |
+| Dimerization        |     100000000 |  0.002735  |   0.1493    |   0.5077    |         54.58   |         185.6   |
+| Dimerization        |    1000000000 |  0.008229  |   0.9815    |   7.294     |        119.3    |         886.5   |
+| Dimerization        |   10000000000 |  0.02564   |   5.337     | 122.8       |        208.1    |        4788     |
+| Dimerization        |  100000000000 |  0.08026   | nan         | nan         |        nan      |         nan     |
+| Dimerization        | 1000000000000 |  0.2507    | nan         | nan         |        nan      |         nan     |
+| Lotka Volterra      |           100 |  1.92e-05  |   0.0001423 |   0.0004865 |          7.411  |          25.34  |
+| Lotka Volterra      |          1000 |  3.2e-05   |   0.0007872 |   0.0004925 |         24.6    |          15.39  |
+| Lotka Volterra      |         10000 |  0.0001007 |   0.002363  |   0.0006842 |         23.47   |           6.794 |
+| Lotka Volterra      |        100000 |  0.0003644 |   0.004824  |   0.00218   |         13.24   |           5.982 |
+| Lotka Volterra      |       1000000 |  0.001392  |   0.03093   |   0.01663   |         22.22   |          11.95  |
+| Lotka Volterra      |      10000000 |  0.003203  |   0.1022    |   0.1615    |         31.9    |          50.43  |
+| Lotka Volterra      |     100000000 |  0.009341  |   0.4089    |   1.604     |         43.78   |         171.7   |
+| Lotka Volterra      |    1000000000 |  0.02857   |   2.749     |  18.87      |         96.25   |         660.6   |
+| Lotka Volterra      |   10000000000 |  0.08959   |  14.21      | nan         |        158.6    |         nan     |
+| Lotka Volterra      |  100000000000 |  0.2734    | nan         | nan         |        nan      |         nan     |
+| Lotka Volterra      | 1000000000000 |  0.8526    | nan         | nan         |        nan      |         nan     |
+| Rössler-Willamowski |           100 |  0.001661  |   0.007334  |   0.003731  |          4.416  |           2.246 |
+| Rössler-Willamowski |          1000 |  0.007476  |   0.0579    |   0.03102   |          7.744  |           4.149 |
+| Rössler-Willamowski |         10000 |  0.02811   |   0.5264    |   0.289     |         18.72   |          10.28  |
+| Rössler-Willamowski |        100000 |  0.09979   |   2.077     |   2.93      |         20.81   |          29.37  |
+| Rössler-Willamowski |       1000000 |  0.3344    |   5.455     |  29.46      |         16.31   |          88.11  |
+| Rössler-Willamowski |      10000000 |  1.078     |  28.01      | nan         |         25.99   |         nan     |
+| Rössler-Willamowski |     100000000 |  3.335     | nan         | nan         |        nan      |         nan     |
+| Rössler-Willamowski |    1000000000 | 10.39      | nan         | nan         |        nan      |         nan     |
+| Rössler-Willamowski |   10000000000 | 32.29      | nan         | nan         |        nan      |         nan     |
+| Oregonator          |           100 |  7.5e-06   |   3.68e-05  |   0.0006264 |          4.907  |          83.52  |
+| Oregonator          |          1000 |  0.0008027 |   0.0006419 |   0.001234  |          0.7997 |           1.537 |
+| Oregonator          |         10000 |  0.007803  |   0.01813   |   0.007927  |          2.323  |           1.016 |
+| Oregonator          |        100000 |  0.04007   |   0.1054    |   0.06526   |          2.631  |           1.629 |
+| Oregonator          |       1000000 |  0.1526    |   1.132     |   0.7255    |          7.419  |           4.756 |
+| Oregonator          |      10000000 |  0.531     |  11.47      |   7.403     |         21.6    |          13.94  |
+| Oregonator          |     100000000 |  1.774     |  91.32      |  83.25      |         51.48   |          46.93  |
+| Oregonator          |    1000000000 |  5.974     | nan         | nan         |        nan      |         nan     |
+| Oregonator          |   10000000000 | 20.25      | nan         | nan         |        nan      |         nan     |
+| Order-3 Brusselator |           100 |  0.000781  |   0.002033  |   0.001978  |          2.603  |           2.533 |
+| Order-3 Brusselator |          1000 |  0.00457   |   0.01294   |   0.008752  |          2.831  |           1.915 |
+| Order-3 Brusselator |         10000 |  0.01914   |   0.1138    |   0.07464   |          5.946  |           3.9   |
+| Order-3 Brusselator |        100000 |  0.0725    |   0.9161    |   0.7948    |         12.64   |          10.96  |
+| Order-3 Brusselator |       1000000 |  0.2346    |   9.159     |   7.752     |         39.03   |          33.04  |
+| Order-3 Brusselator |      10000000 |  0.7113    |  92.89      |  77.23      |        130.6    |         108.6   |
+| Order-3 Brusselator |     100000000 |  2.109     | nan         | nan         |        nan      |         nan     |
+| Order-3 Brusselator |    1000000000 |  6.197     | nan         | nan         |        nan      |         nan     |
+| Order-3 Brusselator |   10000000000 | 18.93      | nan         | nan         |        nan      |         nan     |

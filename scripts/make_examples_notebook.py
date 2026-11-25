@@ -1,12 +1,13 @@
-"""Generate examples/crn_examples.ipynb (then execute it with nbconvert to fill in the outputs):
+"""Generate and execute examples/crn_examples.ipynb:
 
-    python scripts/make_examples_notebook.py
-    python -m jupyter nbconvert --to notebook --execute --inplace examples/crn_examples.ipynb
+    python scripts/make_examples_notebook.py [--no-execute]
 """
 
+import sys
 from pathlib import Path
 
-import nbformat as nbf
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from notebook_tools import build_notebook  # noqa: E402
 
 cells: list[tuple[str, str]] = []
 
@@ -307,11 +308,5 @@ branch of the algorithm, and `scripts/mutation_test.py` checks that those tests 
 introduced bugs. See [ALGORITHM.md](../ALGORITHM.md) for why the algorithm is exact.
 """)
 
-nb = nbf.v4.new_notebook()
-nb.cells = [nbf.v4.new_markdown_cell(src) if kind == "markdown" else nbf.v4.new_code_cell(src) for kind, src in cells]
-nb.metadata["kernelspec"] = {"display_name": "Python 3", "language": "python", "name": "python3"}
-nb.metadata["language_info"] = {"name": "python"}
 out = Path(__file__).resolve().parent.parent / "examples" / "crn_examples.ipynb"
-out.parent.mkdir(exist_ok=True)
-nbf.write(nb, out)
-print(f"wrote {out}")
+build_notebook(cells, out, execute="--no-execute" not in sys.argv)

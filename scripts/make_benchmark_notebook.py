@@ -1,12 +1,14 @@
-"""Generate benchmark/benchmark.ipynb, which plots the cached results of benchmark/run_benchmarks.py:
+"""Generate and execute benchmark/benchmark.ipynb, which plots the cached results of
+benchmark/run_benchmarks.py:
 
-    python scripts/make_benchmark_notebook.py
-    python -m jupyter nbconvert --to notebook --execute --inplace benchmark/benchmark.ipynb
+    python scripts/make_benchmark_notebook.py [--no-execute]
 """
 
+import sys
 from pathlib import Path
 
-import nbformat as nbf
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from notebook_tools import build_notebook  # noqa: E402
 
 cells: list[tuple[str, str]] = []
 
@@ -39,6 +41,14 @@ benchmark (`volume=n` for leap and batss; order-$o$ rate constants divided by $n
 The measurements are made by `python benchmark/run_benchmarks.py`, which caches them in `benchmark/data/`;
 this notebook only reads that cache. A (CRN, simulator) series stops when a run exceeds 30 seconds or is
 predicted to exceed 2 minutes.
+
+Two caveats for small $n$ (below about $10^4$): each point is a single trajectory (seed 1, as in batss's
+benchmark), and the three simulators consume random numbers differently, so they follow different
+trajectories whose costs can differ a lot (e.g. whether a species dies out early); and rebop's `run`
+spends about half a millisecond building its xarray output regardless of $n$, which is the flat floor of
+its curves. The large-$n$ behavior is what matters: there leap's run time grows like $\sqrt{n}$, rebop's
+like $n$, and batss's like $\sqrt{n}$ times a CRN-dependent slowdown from passive reactions (it tracks rebop
+on the Oregonator and the Brusselator).
 """)
 
 code(r"""
@@ -114,8 +124,11 @@ for spec in SPECS:
     if not path.exists():
         continue
     stats = json.loads(path.read_text())
-    ns = sorted(int(n) for n in stats)
-    per_batch = [stats[str(n)]['reactions'] / max(stats[str(n)]['batches'], 1) for n in ns]
+    # reactions simulated by batches (excluding Gillespie steps taken in direct-method mode),
+    # for runs with enough batches for the ratio to be meaningful
+    ns = sorted(int(n) for n in stats if stats[n]['batches'] >= 10)
+    per_batch = [(stats[str(n)]['reactions'] - stats[str(n)].get('direct_steps', 0)) / stats[str(n)]['batches']
+                 for n in ns]
     ax.loglog(ns, per_batch, 'o-', label=spec.name)
 ns = np.logspace(2, 12, 11)
 ax.loglog(ns, np.sqrt(ns), 'k--', lw=1, label=r'$\sqrt{n}$')
@@ -136,26 +149,23 @@ for spec in SPECS:
     runtimes = load_runtimes(spec, 'leap')
     for n in sorted(int(k) for k in stats):
         s = stats[str(n)]
+        batched = s['reactions'] - s.get('direct_steps', 0)
         rows.append({
             'CRN': spec.name, 'n': n, 'reactions': s['reactions'], 'batches': s['batches'],
-            'reactions/batch': s['reactions'] / max(s['batches'], 1),
-            'exceptional rings/batch': s['exceptional_rings'] / max(s['batches'], 1),
+            'reactions/batch': batched / s['batches'] if s['batches'] else np.nan,
+            'Gillespie-step fraction': s.get('direct_steps', 0) / max(s['reactions'], 1),
+            'exceptional rings/batch': s['exceptional_rings'] / s['batches'] if s['batches'] else np.nan,
             'ns/reaction': 1e9 * runtimes.get(n, np.nan) / max(s['reactions'], 1),
-            'us/batch': 1e6 * runtimes.get(n, np.nan) / max(s['batches'], 1),
         })
 pd.DataFrame(rows)
 """)
 md(r"""
-The time per batch is roughly constant (well under a microsecond), and the fraction of batches that end
-with an exceptional ring stays near $1 - e^{-1} \approx 0.63$: the batch-length controller aims for one
-expected exceptional ring per batch (`target_exceptions=1`), which maximizes the expected number of reactions
-per batch to within a few percent.
+The fraction of batches that end with an exceptional ring stays near $1 - e^{-1} \approx 0.63$: the
+batch-length controller aims for one expected exceptional ring per batch (`target_exceptions=1`), which
+maximizes the expected number of reactions per batch to within a few percent. At the smallest $n$, batches
+would be too short to pay off, so leap simulates mostly or entirely with Gillespie steps (the
+"Gillespie-step fraction"), and its cost per reaction approaches that of a direct-method simulator.
 """)
 
-nb = nbf.v4.new_notebook()
-nb.cells = [nbf.v4.new_markdown_cell(src) if kind == "markdown" else nbf.v4.new_code_cell(src) for kind, src in cells]
-nb.metadata["kernelspec"] = {"display_name": "Python 3", "language": "python", "name": "python3"}
-nb.metadata["language_info"] = {"name": "python"}
 out = Path(__file__).resolve().parent.parent / "benchmark" / "benchmark.ipynb"
-nbf.write(nb, out)
-print(f"wrote {out}")
+build_notebook(cells, out, execute="--no-execute" not in sys.argv)

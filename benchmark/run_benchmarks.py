@@ -19,6 +19,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from benchmarking import BACKENDS, DATA_DIR, SPEC_BY_NAME, SPECS, benchmark, plot_all_runtimes, speedup_table  # noqa: E402
 
 
+def cpu_name() -> str:
+    """Best-effort human-readable CPU model name."""
+    import platform
+    import subprocess
+
+    try:
+        if platform.system() == "Windows":
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_Processor).Name"],
+                capture_output=True, text=True, timeout=20,
+            ).stdout.strip()
+            if out:
+                return out
+        elif platform.system() == "Linux":
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+        elif platform.system() == "Darwin":
+            out = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, timeout=20
+            ).stdout.strip()
+            if out:
+                return out
+    except Exception:
+        pass
+    return platform.processor()
+
+
 def write_machine_info() -> None:
     import importlib.metadata
     import os
@@ -26,7 +54,7 @@ def write_machine_info() -> None:
 
     lines = [
         f"platform: {platform.platform()}",
-        f"processor: {platform.processor()} ({os.cpu_count()} logical CPUs)",
+        f"processor: {cpu_name()} ({os.cpu_count()} logical CPUs)",
         f"python: {platform.python_version()}",
     ]
     for package in ("leap", "batss", "rebop"):

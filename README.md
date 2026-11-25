@@ -21,7 +21,32 @@ sim.run(10.0, 0.02)      # ~3*10^10 reactions, in well under a second
 sim.history.plot()
 ```
 
-<!-- PERFORMANCE -->
+## Performance
+
+Run time to simulate the five benchmark CRNs of the batss paper (same reactions, rate constants,
+initial conditions, end times and rate conventions as batss's own benchmark) from $n = 10^2$ to
+$10^{12}$ molecules, compared with batss and with rebop (a fast Rust implementation of Gillespie's
+direct method). Each series stops once a run exceeds 30 seconds.
+
+![run time vs n](benchmark/data/runtimes.png)
+
+At the largest $n$ where all three were measured:
+
+| CRN | $n$ | leap | batss | rebop | leap vs batss | leap vs rebop |
+|---|---:|---:|---:|---:|---:|---:|
+| Dimerization | $10^{10}$ | 0.026 s | 5.3 s | 123 s | 208× | 4800× |
+| Lotka-Volterra | $10^{9}$ | 0.029 s | 2.7 s | 18.9 s | 96× | 660× |
+| Rössler-Willamowski | $10^{6}$ | 0.33 s | 5.5 s | 29.5 s | 16× | 88× |
+| Oregonator | $10^{8}$ | 1.8 s | 91 s | 83 s | 51× | 47× |
+| Brusselator | $10^{7}$ | 0.71 s | 93 s | 77 s | 131× | 109× |
+
+leap's run time grows like $\sqrt{n}$ on every CRN, because each batch costs about the same and
+contains $\Theta(\sqrt{n})$ reactions. In particular it has no trouble with the two CRNs on which
+batss is no faster than Gillespie (the Oregonator, with its disparate rate constants, and the order-3
+Brusselator), since it never simulates passive reactions. Details, including small $n$ (where all
+three are fast and per-call overheads dominate), are in
+[`benchmark/benchmark.ipynb`](benchmark/benchmark.ipynb); measured on one core of an AMD Ryzen 9 7940HS (Zen 4) laptop
+(Windows 11), batss 1.0.4, rebop 0.9.1.
 
 ## How it works
 
