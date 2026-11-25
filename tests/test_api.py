@@ -57,8 +57,8 @@ class TestNotation(unittest.TestCase):
         a, b = species("A B")
         rxn = (a + b >> a).k(avogadro, units=RateConstantUnits.mass_action)
         self.assertAlmostEqual(1.0, rxn.rate_constant_stochastic)
-        with self.assertRaises(ValueError):
-            (a >> b).k(1, units=RateConstantUnits.mass_action)
+        # for a unimolecular reaction mass-action and stochastic units coincide (batss rejects this)
+        self.assertEqual(2.5, (a >> b).k(2.5, units=RateConstantUnits.mass_action).rate_constant_stochastic)
 
     def test_exported_rates_scale_with_volume(self) -> None:
         a, b = species("A B")
@@ -283,12 +283,136 @@ class TestNullReactions(unittest.TestCase):
         self.assertEqual(1000, sim.stats["reactions"])
         self.assertIn("A + B -->(1000) A + B", sim.reactions)  # still shown as written
 
+    def test_rate_zero_reactions_ignored(self) -> None:
+        a, b = species("A B")
+        sim = Simulation({a: 100}, [(a >> b).k(1), (2 * b >> None).k(0)], seed=1)
+        self.assertEqual(1, sim.simulator.num_reactions)
+        sim.run()
+        self.assertEqual({b: 100}, sim.config_dict)
+
     def test_only_null_reactions_is_silent(self) -> None:
         (a,) = species("A")
         sim = Simulation({a: 3}, [(a >> a).k(1)], seed=1)
         self.assertTrue(sim.silent())
         sim.run(1.0, 0.5, timer=False)
         self.assertEqual({a: 3}, sim.config_dict)
+
+
+class TestRunRobustness(unittest.TestCase):
+    def setUp(self) -> None:
+        self.r, self.f = species("R F")
+        self.rxns = [self.r >> 2 * self.r, (self.r + self.f >> 2 * self.f).k(1), self.f >> None]
+
+    def test_exception_in_detector_keeps_state_consistent(self) -> None:
+        sim = Simulation({self.r: 5000, self.f: 5000}, self.rxns, seed=3)
+        calls = []
+
+        def detector(config: dict) -> bool:
+            calls.append(1)
+            if len(calls) == 3:
+                raise RuntimeError("boom")
+            return False
+
+        with self.assertRaises(RuntimeError):
+            sim.run(detector, 0.25, stopping_interval=0.1)
+        self.assertEqual(sim.simulator.time, sim.time)
+        self.assertEqual(sim.time, sim.history.index[-1])
+        self.assertEqual([], sim.snapshots)  # the automatic progress bar was removed
+        sim.run(0.5, 0.01, timer=False)  # and the simulation can continue normally
+        self.assertAlmostEqual(sim.time, sim.history.index[-1])
+
+    def test_invalid_history_interval_leaves_no_progress_bar(self) -> None:
+        sim = Simulation({self.r: 50, self.f: 50}, self.rxns, seed=3)
+        with self.assertRaises(ValueError):
+            sim.run(1.0, history_interval=0)
+        with self.assertRaises(ValueError):
+            sim.run(1.0, history_interval=lambda t: -1.0)
+        self.assertEqual([], sim.snapshots)
+        self.assertEqual(0.0, sim.time)
+
+    def test_detector_runs_only_on_schedule(self) -> None:
+        """A callable run_until is evaluated only at scheduled times, not whenever Rust returns early to
+        refresh snapshots, so a seeded run stops at the same time whatever the wall-clock speed."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from leap.snapshot import HistoryPlotter
+
+        n = 200_000
+
+        def detector(config: dict) -> bool:
+            return config.get(self.r, 0) >= 0.55 * n
+
+        def final(snapshot_update_time: float | None) -> tuple[float, dict]:
+            sim = Simulation({self.r: n // 2, self.f: n // 2}, self.rxns, seed=42)
+            if snapshot_update_time is not None:
+                sim.add_snapshot(HistoryPlotter(update_time=snapshot_update_time))
+            sim.run(detector, 0.5, stopping_interval=0.25, timer=False)
+            return sim.time, sim.config_dict
+
+        reference = final(None)
+        self.assertEqual(0.0, reference[0] % 0.25)
+        self.assertEqual(reference, final(0.0))  # Rust returns after every chunk
+
+    def test_infinite_snapshot_update_time(self) -> None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from leap.snapshot import HistoryPlotter
+
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=1)
+        sim.add_snapshot(HistoryPlotter(update_time=math.inf))
+        sim.run(1.0, 0.5)
+        self.assertEqual(1.0, sim.time)
+
+    def test_reactions_are_copied(self) -> None:
+        """Changing a rate after constructing a Simulation must not affect it, or its copies."""
+        rxns = [self.r >> 2 * self.r, (self.r + self.f >> 2 * self.f).k(1), self.f >> None]
+        sim = Simulation({self.r: 500, self.f: 500}, rxns, seed=0)
+        before = sim.simulator.propensities()
+        rxns[1].k(100.0)
+        clone = pickle.loads(pickle.dumps(sim))
+        self.assertEqual(before, clone.simulator.propensities())
+        self.assertIn("R + F -->(1) F + F", sim.reactions)
+
+
+class TestNotationExtras(unittest.TestCase):
+    def test_none_as_reactants_and_reversible_with_none(self) -> None:
+        a, b = species("A B")
+        rxn = None >> 2 * a
+        self.assertEqual([], rxn.reactants.species)
+        self.assertEqual([a, a], rxn.products.species)
+        rxn = None >> a + b
+        self.assertEqual([a, b], rxn.products.species)
+        rxn = (a | None).k(2).r(3)
+        self.assertTrue(rxn.reversible)
+        self.assertEqual([], rxn.products.species)
+        rxn = None | a
+        self.assertEqual([], rxn.reactants.species)
+        rxn = (a + b) | None
+        self.assertEqual([], rxn.products.species)
+        sim = Simulation({a: 10}, [(a | None).k(1).r(5)], volume=10, seed=1)
+        self.assertEqual(2, sim.simulator.num_reactions)
+
+    def test_mass_action_conversion_for_every_order(self) -> None:
+        a, b, c = species("A B C")
+        units = RateConstantUnits.mass_action
+        volume = 1e-15  # liters
+        rxns = [
+            (None >> a).k(1, units=units),  # M/s
+            (a + b >> c).k(1, units=units),  # /M/s
+            (2 * a + b >> c).k(1, units=units),  # /M^2/s
+        ]
+        exported = CRN(rxns, [a, b, c]).exportable_reactions(volume)
+        n_av = avogadro * volume
+        expected = [1 * n_av, 1 / n_av, 1 / n_av**2]
+        for (_, _, rate), want in zip(exported, expected):
+            self.assertAlmostEqual(1.0, rate / want, places=12)
+        # the reverse of a reversible reaction converts at its own order
+        rev = (a + b | c).k(1, units=units).r(1, units=units)
+        forward, reverse = CRN([rev], [a, b, c]).exportable_reactions(volume)
+        self.assertAlmostEqual(1.0, forward[2] * n_av, places=12)
+        self.assertAlmostEqual(1.0, reverse[2], places=12)
 
 
 class TestErrors(unittest.TestCase):
@@ -317,6 +441,19 @@ class TestErrors(unittest.TestCase):
         with self.assertRaises(ValueError):
             Simulation({a: 1}, [(a >> b).k(-1)])
         self.assertEqual({a: 1000000}, Simulation({a: 1e6}, rxns).config_dict)  # integral floats are fine
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, batch_length=2**40 + 1)  # beyond L_max
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, max_batch_length=2**41)
+        sim = Simulation({a: 1}, rxns, batch_length=2**40)
+        with self.assertRaises(ValueError):
+            sim.set_config(np.array([1.5, 2.0]))  # non-integral counts
+        sim.set_config(np.array([3.0, 2.0]))  # integral floats are fine
+        self.assertEqual({a: 3, b: 2}, sim.config_dict)
+        with self.assertRaises(ValueError):
+            sim.simulator.reset([1, 1], math.nan)
+        with self.assertRaises(ValueError):
+            sim.simulator.run(1.0, math.nan)  # NaN wall-clock limit
 
     def test_bad_run_arguments(self) -> None:
         a, b = species("A B")

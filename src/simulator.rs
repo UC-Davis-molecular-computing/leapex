@@ -57,13 +57,19 @@ impl Default for Params {
     fn default() -> Self {
         Params {
             target_exceptions: 1.0,
-            max_batch_length: 1 << 40,
+            max_batch_length: MAX_BATCH_LENGTH,
             fixed_batch_length: None,
             small_multinomial_threshold: 16,
             direct_threshold: DEFAULT_DIRECT_THRESHOLD,
         }
     }
 }
+
+/// The largest allowed batch length `L_max = 2^40` (ALGORITHM.md §4): it keeps the sampler
+/// parameters (`n <= L` in every binomial, the gamma shape `k <= L`) in the range where integer
+/// conversions to `f64` are exact and the samplers' accuracy is established. Batches of `2^40`
+/// reactions already amortize the per-batch cost completely, so nothing is gained beyond it.
+pub const MAX_BATCH_LENGTH: u64 = 1 << 40;
 
 /// When `L * delta` exceeds `RECOMPUTE_FACTOR * target_exceptions`, the bounds are recomputed
 /// with a smaller `L` before the batch is run.
@@ -165,24 +171,25 @@ impl Simulator {
         method: Method,
         params: Params,
     ) -> Result<Simulator, String> {
-        // A reaction with no net change cannot change the configuration: it is a self-loop of the
-        // Markov chain, so leaving it out does not change the law of the configuration process,
-        // while keeping it would only shorten batches (it adds to the total and to the uncertainty
-        // of the propensities).
+        // Validate the caller's list as given (so error messages cite the caller's indices).
+        Crn::new(num_species, reactions)?;
+        // A reaction with no net change, or with rate constant 0, can never change the
+        // configuration (the former is a self-loop of the Markov chain, the latter never fires), so
+        // leaving it out does not change the law of the configuration process, while keeping it
+        // would only shorten batches: it widens the box of reachable configurations or adds to the
+        // total propensity and to its uncertainty.
         let changing: Vec<ReactionSpec> = reactions
             .iter()
-            .filter(|(reactants, products, _)| {
+            .filter(|(reactants, products, rate)| {
                 let mut r = reactants.clone();
                 let mut p = products.clone();
                 r.sort_unstable();
                 p.sort_unstable();
-                r != p
+                r != p && *rate > 0.0
             })
             .cloned()
             .collect();
         let crn = Crn::new(num_species, &changing)?;
-        // validate the dropped ones too (indices, rates)
-        Crn::new(num_species, reactions)?;
         if config.len() != num_species {
             return Err(format!("configuration has {} entries but the CRN has {num_species} species", config.len()));
         }
@@ -229,7 +236,17 @@ impl Simulator {
         Self::validate_params(&params)?;
         self.min_yield_per_length = Self::min_yield(&params);
         self.params = params;
+        if !self.direct_steps_enabled() {
+            self.direct_mode = false;
+            self.direct_steps_left = 0;
+        }
         Ok(())
+    }
+
+    /// Whether the leap method may take Gillespie steps where batches would be short.
+    #[inline]
+    fn direct_steps_enabled(&self) -> bool {
+        self.params.fixed_batch_length.is_none() && self.params.direct_threshold > 0.0
     }
 
     pub fn validate_params(params: &Params) -> Result<(), String> {
@@ -239,17 +256,25 @@ impl Simulator {
         if !(params.target_exceptions.is_finite() && params.target_exceptions > 0.0) {
             return Err(format!("target_exceptions must be positive, got {}", params.target_exceptions));
         }
-        if params.max_batch_length == 0 {
-            return Err("max_batch_length must be at least 1".to_string());
+        if params.max_batch_length == 0 || params.max_batch_length > MAX_BATCH_LENGTH {
+            return Err(format!(
+                "max_batch_length must be between 1 and 2**40 = {MAX_BATCH_LENGTH}, got {}",
+                params.max_batch_length
+            ));
         }
-        if params.fixed_batch_length == Some(0) {
-            return Err("batch_length must be at least 1".to_string());
+        if let Some(l) = params.fixed_batch_length {
+            if l == 0 || l > MAX_BATCH_LENGTH {
+                return Err(format!("batch_length must be between 1 and 2**40 = {MAX_BATCH_LENGTH}, got {l}"));
+            }
         }
         Ok(())
     }
 
     /// Replaces the configuration and time. The random state and statistics are kept.
     pub fn reset(&mut self, config: Vec<u64>, time: f64) -> Result<(), String> {
+        if !time.is_finite() {
+            return Err(format!("time must be finite, got {time}"));
+        }
         if config.len() != self.crn.num_species {
             return Err(format!(
                 "configuration has {} entries but the CRN has {} species",
@@ -417,13 +442,12 @@ impl Simulator {
     /// randomness drawn for the coming step), and both kinds of step are exact, so any mixture of
     /// them is exact.
     fn leap_step(&mut self, t_end: f64) -> Step {
-        if self.direct_mode && self.direct_steps_left > 0 {
+        if self.direct_mode && self.direct_steps_left > 0 && self.direct_steps_enabled() {
             self.direct_steps_left -= 1;
-            self.stats.direct_steps += 1;
-            return self.gillespie_step(t_end);
+            return self.direct_step(t_end);
         }
         let l = self.prepare_batch();
-        if self.params.fixed_batch_length.is_none() && self.params.direct_threshold > 0.0 {
+        if self.direct_steps_enabled() {
             let threshold = if self.direct_mode {
                 self.params.direct_threshold * DIRECT_HYSTERESIS
             } else {
@@ -436,12 +460,23 @@ impl Simulator {
             if !clearly_long && self.expected_batch_reactions(l) < threshold {
                 self.direct_mode = true;
                 self.direct_steps_left = DIRECT_BLOCK - 1;
-                self.stats.direct_steps += 1;
-                return self.gillespie_step(t_end);
+                return self.direct_step(t_end);
             }
-            self.direct_mode = false;
         }
+        self.direct_mode = false;
+        self.direct_steps_left = 0;
         self.run_batch(l, t_end)
+    }
+
+    /// A Gillespie step taken in direct-method mode (counted in `stats.direct_steps` if it
+    /// executes a reaction).
+    #[inline]
+    fn direct_step(&mut self, t_end: f64) -> Step {
+        let step = self.gillespie_step(t_end);
+        if step == Step::Progress {
+            self.stats.direct_steps += 1;
+        }
+        step
     }
 
     /// One batch of the leap algorithm (ALGORITHM.md §4) with batch length `l`, using the bounds
@@ -587,6 +622,74 @@ mod tests {
         let mut fixed = decay(30, Method::Leap, params, 3);
         fixed.run_steps(f64::INFINITY, true, u64::MAX);
         assert_eq!(fixed.stats.direct_steps, 0);
+    }
+
+    /// The controller's bound recomputation (y > 3c) normally triggers only after abrupt changes.
+    /// Force it at every batch start by suggesting a huge L after each reset: for n = 400 it shrinks
+    /// 2^20 -> ~1024 -> ~32 before the batch runs, and A(t) must still be Binomial(n, e^{-t}).
+    #[test]
+    fn bound_recomputation_branch_is_exact() {
+        let n = 400u64;
+        let t = 0.7f64;
+        let p = (-t).exp();
+        let (mean, var) = (n as f64 * p, n as f64 * p * (1.0 - p));
+        let params = Params { direct_threshold: 0.0, ..Params::default() };
+        let mut sim = decay(n, Method::Leap, params, 23);
+        let trials = 20_000;
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for _ in 0..trials {
+            sim.reset(vec![n], 0.0).unwrap();
+            sim.next_batch_length = 1 << 20;
+            sim.run_steps(t, false, u64::MAX);
+            let a = sim.config[0] as f64;
+            s1 += a;
+            s2 += a * a;
+        }
+        assert!(sim.stats.bound_recomputations >= trials, "{:?}", sim.stats);
+        let m = s1 / trials as f64;
+        let v = s2 / trials as f64 - m * m;
+        assert!((m - mean).abs() < 5.0 * (var / trials as f64).sqrt(), "mean {m} vs {mean}");
+        assert!((v / var - 1.0).abs() < 0.06, "var {v} vs {var}");
+    }
+
+    #[test]
+    fn rejects_batch_lengths_above_the_cap_and_nonfinite_times() {
+        let too_long = Params { max_batch_length: MAX_BATCH_LENGTH + 1, ..Params::default() };
+        assert!(Simulator::validate_params(&too_long).is_err());
+        let fixed = Params { fixed_batch_length: Some(MAX_BATCH_LENGTH + 1), ..Params::default() };
+        assert!(Simulator::validate_params(&fixed).is_err());
+        let ok = Params { fixed_batch_length: Some(MAX_BATCH_LENGTH), ..Params::default() };
+        assert!(Simulator::validate_params(&ok).is_ok());
+        let mut sim = decay(10, Method::Leap, Params::default(), 1);
+        assert!(sim.reset(vec![10], f64::NAN).is_err());
+        assert!(sim.reset(vec![10], f64::NEG_INFINITY).is_err());
+        assert!(sim.reset(vec![10], 3.5).is_ok());
+    }
+
+    #[test]
+    fn disabling_direct_steps_clears_direct_mode() {
+        let mut sim = decay(30, Method::Leap, Params::default(), 4);
+        sim.run_steps(0.05, false, u64::MAX);
+        assert!(sim.in_direct_mode());
+        let params = Params { direct_threshold: 0.0, ..sim.params.clone() };
+        sim.set_params(params).unwrap();
+        assert!(!sim.in_direct_mode());
+        let before = sim.stats.direct_steps;
+        sim.run_steps(0.5, false, u64::MAX);
+        assert_eq!(sim.stats.direct_steps, before);
+    }
+
+    #[test]
+    fn rate_zero_reactions_are_not_simulated() {
+        // A -> B at rate 1, and 2B -> 0 at rate 0 (which would otherwise widen the box for B)
+        let specs = vec![(vec![0], vec![1], 1.0), (vec![1, 1], vec![], 0.0)];
+        let sim = Simulator::new(2, &specs, vec![10, 0], Some(1), Method::Leap, Params::default()).unwrap();
+        assert_eq!(sim.crn.num_reactions(), 1);
+        assert_eq!(sim.crn.max_decrease, vec![1, 0]);
+        // validation errors cite the caller's index even after a dropped reaction
+        let bad = vec![(vec![0], vec![0], 1.0), (vec![0], vec![1], -2.0)];
+        let err = Simulator::new(2, &bad, vec![1, 1], None, Method::Leap, Params::default()).unwrap_err();
+        assert!(err.starts_with("reaction 1:"), "{err}");
     }
 
     #[test]

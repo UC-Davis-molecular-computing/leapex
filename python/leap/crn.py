@@ -130,8 +130,11 @@ class Specie:
         else:
             return Reaction(Expression([]), self)
 
-    def __or__(self, other: Specie | Expression) -> Reaction:
-        return Reaction(self, other, reversible=True)
+    def __or__(self, other: Specie | Expression | None) -> Reaction:
+        return Reaction(self, Expression([]) if other is None else other, reversible=True)
+
+    def __ror__(self, other: Specie | Expression | None) -> Reaction:
+        return Reaction(Expression([]) if other is None else other, self, reversible=True)
 
     def __mul__(self, other: int) -> Expression:
         if isinstance(other, int):
@@ -207,8 +210,15 @@ class Expression:
         else:
             return Reaction(self, Expression([]))
 
-    def __or__(self, other: Specie | Expression) -> Reaction:
-        return Reaction(self, other, reversible=True)
+    def __rrshift__(self, other: Specie | Expression | None) -> Reaction:
+        # `None >> 2*a` and `None >> a + b`: no reactants
+        return Reaction(Expression([]) if other is None else other, self)
+
+    def __or__(self, other: Specie | Expression | None) -> Reaction:
+        return Reaction(self, Expression([]) if other is None else other, reversible=True)
+
+    def __ror__(self, other: Specie | Expression | None) -> Reaction:
+        return Reaction(Expression([]) if other is None else other, self, reversible=True)
 
     def __str__(self) -> str:
         return " + ".join(s.name for s in self.species)
@@ -242,10 +252,14 @@ def concentration_to_count(concentration: float, volume: float) -> int:
 
 class RateConstantUnits(Enum):
     stochastic = "stochastic"
-    """Units of L/s. Multiple by Avogadro's number to convert to mass-action units."""
+    """Stochastic (molecule-count) units: for a reaction with ``o`` reactants, (volume units)^(o-1)/s,
+    e.g. L/s for a bimolecular reaction with the volume in liters. The simulated propensity is this
+    constant divided by ``volume ** (o - 1)`` times the falling factorials of the reactant counts."""
 
     mass_action = "mass_action"
-    """Units of /M/s. Divide by Avogadro's number to convert to stochastic units."""
+    """Mass-action (molar) units: for a reaction with ``o`` reactants, M^(1-o)/s, e.g. /M/s for a
+    bimolecular reaction or M/s for a zeroth-order one. Converted to stochastic units by dividing by
+    Avogadro's number to the power ``o - 1``."""
 
 
 @dataclass
@@ -436,23 +450,25 @@ class Reaction:
     @property
     def rate_constant_stochastic(self) -> float:
         """
-        Returns: forward rate constant in stochastic units (converts from mass-action if necessary)
+        Returns: forward rate constant in stochastic units (converts from mass-action if necessary,
+        dividing by Avogadro's number to the power ``order - 1``)
         """
         return (
             self.rate_constant
             if self.rate_constant_units == RateConstantUnits.stochastic
-            else self.rate_constant / avogadro
+            else self.rate_constant / avogadro ** (self.num_reactants() - 1)
         )
 
     @property
     def rate_constant_reverse_stochastic(self) -> float:
         """
-        Returns: reverse rate constant in stochastic units (converts from mass-action if necessary)
+        Returns: reverse rate constant in stochastic units (converts from mass-action if necessary,
+        dividing by Avogadro's number to the power ``order - 1`` of the reverse reaction)
         """
         return (
             self.rate_constant_reverse
             if self.rate_constant_reverse_units == RateConstantUnits.stochastic
-            else self.rate_constant_reverse / avogadro
+            else self.rate_constant_reverse / avogadro ** (self.num_products() - 1)
         )
 
     def k(self, coeff: float, units: RateConstantUnits = RateConstantUnits.stochastic) -> Reaction:
@@ -475,10 +491,10 @@ class Reaction:
             coeff: float
                 The new reaction coefficient
             units: float
-                units of rate constant (default stochastic)
+                units of rate constant (default stochastic). Mass-action units are converted
+                according to the order of the reaction (for a unimolecular reaction the two kinds of
+                units coincide; batss instead rejects mass-action units there).
         """
-        if self.is_unimolecular() and units == RateConstantUnits.mass_action:
-            raise ValueError("cannot use mass-action rate constants on a unimolecular reaction")
         self.rate_constant_units = units
         self.rate_constant = coeff
         return self
@@ -501,13 +517,9 @@ class Reaction:
             coeff: float
                 The new reverse reaction rate constant
             units: float
-                units of rate constant (default stochastic)
+                units of rate constant (default stochastic), converted according to the order of
+                the reverse reaction
         """
-        if self.num_products() == 1 and units == RateConstantUnits.mass_action:
-            raise ValueError(
-                "cannot use mass-action rate constants on a unimolecular reaction; "
-                "this reaction has only one product, so its reverse is unimolecular"
-            )
         if not self.reversible:
             raise ValueError("cannot set r on an irreversible reaction")
         self.rate_constant_reverse_units = units

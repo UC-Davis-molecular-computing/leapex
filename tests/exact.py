@@ -16,7 +16,7 @@ from typing import Any, Hashable, Iterable, Mapping, Sequence
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import expm_multiply
-from scipy.stats import chi2
+from scipy.stats import binom, chi2, poisson
 
 from leap.crn import Reaction, Specie, replace_reversible_rxns
 
@@ -129,35 +129,45 @@ def cme_distribution(
 def chi_square_pvalue(
     samples: Iterable[Hashable], expected: Mapping[Any, float], min_expected: float = 5.0
 ) -> tuple[float, int]:
-    """Chi-square goodness-of-fit p-value of the samples against the exact distribution.
+    """Goodness-of-fit p-value of the samples against the exact distribution.
 
-    Outcomes with expected count below ``min_expected`` are pooled (together with any sampled
-    outcome the exact distribution gives probability 0) into one bin. Returns (p-value, number of bins).
+    * Any sampled outcome that the exact distribution does not contain (an impossible state, e.g. one
+      violating a conservation law, or beyond a truncated state space whose total mass is negligible)
+      gives p = 0.
+    * Outcomes with expected count below ``min_expected`` are pooled into one tail bin. If that bin's
+      expected count is itself at least ``min_expected`` it joins the chi-square test; otherwise it is
+      tested separately with an exact Poisson upper tail (an excess of rare outcomes), and the two
+      p-values are combined with a Bonferroni correction.
+
+    Returns (p-value, number of chi-square bins).
     """
     counts = Counter(samples)
     total = sum(counts.values())
+    if any(expected.get(k, 0.0) <= 0.0 for k in counts):
+        return 0.0, 0
     big = {k: p for k, p in expected.items() if p * total >= min_expected}
     observed_big = [counts.get(k, 0) for k in big]
     expected_big = [p * total for p in big.values()]
     observed_small = total - sum(observed_big)
-    expected_small = total - sum(expected_big)
+    expected_small = max(total - sum(expected_big), 0.0)
     obs = observed_big
     exp = expected_big
+    p_tail = None
     if expected_small >= min_expected:
         obs = obs + [observed_small]
         exp = exp + [expected_small]
-    elif observed_small > max(10.0, 10 * expected_small):
-        # outcomes the exact distribution considers (nearly) impossible occurred often
-        return 0.0, len(obs) + 1
-    stat = sum((o - e) ** 2 / e for o, e in zip(obs, exp))
+    elif observed_small > 0:
+        p_tail = float(poisson.sf(observed_small - 1, max(expected_small, 1e-300)))
     df = len(obs) - 1
-    if df <= 0:
-        return 1.0, len(obs)
-    return float(chi2.sf(stat, df)), len(obs)
+    p_chi = 1.0 if df <= 0 else float(chi2.sf(sum((o - e) ** 2 / e for o, e in zip(obs, exp)), df))
+    if p_tail is None:
+        return p_chi, len(obs)
+    return min(1.0, 2.0 * min(p_chi, p_tail)), len(obs)
 
 
 def binomial_pmf(n: int, p: float) -> dict[int, float]:
-    return {k: math.comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(n + 1)}
+    pmf = binom.pmf(np.arange(n + 1), n, p)
+    return {k: float(pmf[k]) for k in range(n + 1) if pmf[k] > 0}
 
 
 def poisson_pmf(mean: float, cutoff: int) -> dict[int, float]:

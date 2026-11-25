@@ -27,6 +27,7 @@ convergence time of a CRN.
 
 from __future__ import annotations
 
+import copy
 import math
 import numbers
 from dataclasses import dataclass
@@ -198,6 +199,9 @@ class Simulation:
             )
         if len(rule_list) == 0:
             raise ValueError("rule must contain at least one reaction")
+        # A private copy: Reaction objects are mutable (.k() and .r() change them in place), and the
+        # simulator is rebuilt from these when a Simulation is unpickled or copied.
+        rule_list = copy.deepcopy(rule_list)
 
         species_set: set[Specie] = set()
         for rxn in rule_list:
@@ -313,8 +317,10 @@ class Simulation:
                 snapshot will be created to print updates with the current time.
                 Defaults to True.
         """
-        if stopping_interval <= 0:
+        if not stopping_interval > 0:
             raise ValueError("stopping_interval must always be strictly positive.")
+        if not callable(history_interval) and not history_interval > 0:
+            raise ValueError("history_interval must always be strictly positive.")
 
         end_time: float | None = None
         stop_when_silent = True
@@ -343,18 +349,9 @@ class Simulation:
         else:
             raise TypeError("run_until must be a float, int, function, or None.")
 
-        def finished() -> bool:
-            return stop_condition() or (stop_when_silent and self.silent())
-
         # Stop if the stop condition is already met
-        if finished():
+        if stop_condition() or (stop_when_silent and self.silent()):
             return
-
-        if len(self.snapshots) == 0 and timer is True:
-            if end_time is not None:
-                self.add_snapshot(TimeUpdate(time_bound=end_time - self.time))
-            else:
-                self.add_snapshot(TimeUpdate())
 
         # The history schedule is a running sum of history_interval, one term per recorded configuration.
         # A plain `t += interval` lets rounding error build up over thousands of steps (with end_time=10
@@ -367,7 +364,7 @@ class Simulation:
         def get_next_history_time() -> float:
             nonlocal history_sum, history_compensation
             length = history_interval(self.time) if callable(history_interval) else history_interval
-            if length <= 0:
+            if not length > 0:
                 raise ValueError("history_interval must always be strictly positive.")
             total = history_sum + length
             if abs(history_sum) >= abs(length):
@@ -380,46 +377,61 @@ class Simulation:
         next_history_time = get_next_history_time()
 
         def get_next_time() -> float:
-            # The next time the simulator will run until.
+            # The next time the simulator will run until: the next history time, the next check of
+            # the stop condition, or the end time, whichever comes first.
             t = min(next_history_time, self.time + stopping_interval)
             if end_time is not None:
                 t = min(t, end_time)
             return t
 
-        for snapshot in self.snapshots:
-            snapshot.next_snapshot_time = perf_counter() + snapshot.update_time
-        # Return control from Rust at least this often (in wall-clock seconds) to refresh snapshots.
-        max_wallclock_time = min(s.update_time for s in self.snapshots) if len(self.snapshots) > 0 else None
-
-        next_time = get_next_time()
-        while not finished():
-            if self.time >= next_time:
-                next_time = get_next_time()
-            self.simulator.run(next_time, max_wallclock_time, stop_when_silent)
-            self.time = self.simulator.time
-            if self.time >= next_history_time:
-                assert self.time == next_history_time, (
-                    f"self.time = {self.time} overshot next_history_time = {next_history_time}"
-                )
-                self.add_config()
-                next_history_time = get_next_history_time()
+        auto_timer: TimeUpdate | None = None
+        if len(self.snapshots) == 0 and timer is True:
+            auto_timer = TimeUpdate(time_bound=end_time - self.time if end_time is not None else None)
+            self.add_snapshot(auto_timer)
+        try:
             for snapshot in self.snapshots:
-                if perf_counter() >= snapshot.next_snapshot_time:
-                    snapshot.update()
-                    snapshot.next_snapshot_time = perf_counter() + snapshot.update_time
+                snapshot.next_snapshot_time = perf_counter() + snapshot.update_time
+            # Return control from Rust at least this often (in wall-clock seconds) to refresh snapshots.
+            max_wallclock_time = min(s.update_time for s in self.snapshots) if len(self.snapshots) > 0 else None
 
-        # add the final configuration if it wasn't already recorded
-        if self.time > self.times[-1]:
-            self.add_config()
-        # final updates for all snapshots
+            next_time = get_next_time()
+            while True:
+                self.simulator.run(next_time, max_wallclock_time, stop_when_silent)
+                self.time = self.simulator.time
+                if self.time >= next_history_time:
+                    assert self.time == next_history_time, (
+                        f"self.time = {self.time} overshot next_history_time = {next_history_time}"
+                    )
+                    self.add_config()
+                    next_history_time = get_next_history_time()
+                for snapshot in self.snapshots:
+                    if perf_counter() >= snapshot.next_snapshot_time:
+                        snapshot.update()
+                        snapshot.next_snapshot_time = perf_counter() + snapshot.update_time
+                if stop_when_silent and self.silent():
+                    break
+                # The stop condition is checked only at scheduled times (every stopping_interval and
+                # history_interval), never when Rust returned early merely so that snapshots could be
+                # refreshed. That keeps a seeded run reproducible regardless of wall-clock speed.
+                if self.time >= next_time:
+                    if stop_condition():
+                        break
+                    next_time = get_next_time()
+        finally:
+            # Also reached on an exception, e.g. KeyboardInterrupt from inside the simulator: keep
+            # self.time and the history consistent with the simulator, and remove the automatic
+            # progress bar (only that one).
+            self.time = self.simulator.time
+            if self.time > self.times[-1]:
+                self.add_config()
+            if auto_timer is not None:
+                auto_timer.update()
+                auto_timer.pbar.close()
+                self.snapshots = [snap for snap in self.snapshots if snap is not auto_timer]
+
+        # final updates for the remaining snapshots
         for snapshot in self.snapshots:
             snapshot.update()
-
-        if len(self.snapshots) == 1:
-            snapshot = self.snapshots[0]
-            if isinstance(snapshot, TimeUpdate):
-                snapshot.pbar.close()
-                self.snapshots.pop()
 
     @property
     def reactions(self) -> str:
@@ -467,9 +479,13 @@ class Simulation:
         if isinstance(config, dict):
             config_array = self.array_from_dict(config)
         else:
-            config_array = np.array(config, dtype=np.int64)
-            if config_array.shape != (len(self.state_list),) or (config_array < 0).any():
+            values = np.asarray(config)
+            if values.shape != (len(self.state_list),):
                 raise ValueError("config must be an array of nonnegative counts, one per species")
+            config_array = np.array(
+                [_as_count(v.item() if hasattr(v, "item") else v, self.state_list[i]) for i, v in enumerate(values)],
+                dtype=np.int64,
+            )
         self.simulator.reset([int(c) for c in config_array], self.time)
         self.add_config()
 
@@ -581,9 +597,12 @@ class Simulation:
         """Starts a new trial from the initial configuration and returns the time until silence
         (the time of the last reaction). Never returns if the CRN cannot become silent."""
         self.reset()
-        self.simulator.run(math.inf, None, True)
-        self.time = self.simulator.time
-        self.add_config()
+        try:
+            self.simulator.run(math.inf, None, True)
+        finally:
+            self.time = self.simulator.time
+            if self.time > self.times[-1]:
+                self.add_config()
         return self.time
 
     def sample_future_configuration(self, time: float, num_samples: int = 100) -> pd.DataFrame:

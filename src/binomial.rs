@@ -1,11 +1,14 @@
 //! Binomial random variates, accurate for very large `n`.
 //!
 //! This is the BINV / BTPE sampler of `rand_distr` 0.5.1 (Kachitvichyanukul & Schmeiser, "Binomial
-//! random variate generation", CACM 1988), vendored with three changes that keep the per-variate
-//! error at the level of f64 rounding of the parameters even for `n` up to `2^53` and beyond. The
-//! upstream code loses accuracy roughly in proportion to `n * 2^-54`, e.g. about `1e-4` in total
-//! variation at `n = 2^40`, which leap can reach when every propensity is constant (then nothing
-//! limits the batch length). All three changes are plain f64; no extended precision is needed:
+//! random variate generation", CACM 1988), vendored with changes that keep the per-variate error at
+//! the level of f64 rounding of the parameters for large `n`. The upstream code loses accuracy
+//! roughly in proportion to `n * 2^-54`, e.g. about `1e-4` in total variation at `n = 2^40`, which
+//! leap can reach when every propensity is constant (then only `L_max = 2^40` limits the batch
+//! length). BTPE works with absolute f64 positions near the mode `m ~ n p`, so it needs
+//! `n p < 2^52` (beyond that, candidates can no longer represent every integer), and integer
+//! conversions need `n < 2^62`; leap's binomials have `n <= 2^40`. All changes are plain f64; no
+//! extended precision is needed:
 //!
 //! 1. BINV: `P(X = 0) = (1-p)^n` is computed as `exp(n * ln_1p(-p))` instead of `q.powf(n)` with
 //!    `q = 1 - p` already rounded (whose relative error is amplified by `n`). This also makes the
@@ -15,6 +18,9 @@
 //!    computed as `ln_1p((m - y) / x1)` and `ln_1p((y - m) / w)`.
 //! 3. BTPE region 4: the candidate `x_r - ln(v) / lambda_r` is checked in floating point before being
 //!    converted to an integer (upstream panics when the uniform `v` is exactly 0).
+//! 4. BTPE region 3: a left-tail candidate below 0 is rejected, as the reference algorithm's floor
+//!    does; upstream truncates candidates in `(-1, 0)` to 0, which roughly doubles `P(X = 0)` just
+//!    above `n p = 10`.
 //!
 //! Original code: Copyright 2018 Developers of the Rand project; Copyright 2016-2017 The Rust Project
 //! Developers. Licensed under the Apache License, Version 2.0 or the MIT license, at your option.
@@ -23,7 +29,8 @@ use std::cmp::Ordering;
 
 use rand::Rng;
 
-/// Samples `Binomial(n, p)`. `p` outside `(0, 1)` is clamped (giving `0` or `n`).
+/// Samples `Binomial(n, p)`, for `n < 2^62` with `n * min(p, 1-p) < 2^52`. `p` outside `(0, 1)` is
+/// clamped (giving `0` or `n`).
 #[inline]
 pub fn sample<R: Rng + ?Sized>(rng: &mut R, n: u64, p: f64) -> u64 {
     if n == 0 || !(p > 0.0) {
@@ -73,7 +80,7 @@ fn binv<R: Rng + ?Sized>(rng: &mut R, n: u64, p: f64) -> u64 {
     }
 }
 
-/// Convert a finite `f64` below `2^63` to `i64` (callers guarantee the range).
+/// Convert a finite `f64` of magnitude below `2^52` to `i64` (callers guarantee the range).
 #[inline]
 fn to_i64(x: f64) -> i64 {
     debug_assert!(x < 9.2e18 && x > -9.2e18, "{x} out of i64 range");
@@ -87,9 +94,11 @@ fn btpe<R: Rng + ?Sized>(rng: &mut R, n_int: u64, p: f64) -> u64 {
     const SQUEEZE_THRESHOLD: i64 = 20;
 
     // Step 0: constants as functions of n and p.
+    debug_assert!(n_int < 1 << 62, "BTPE needs n < 2^62, got {n_int}");
     let n = n_int as f64;
     let q = 1.0 - p;
     let np = n * p;
+    debug_assert!(np < 4.5e15, "BTPE needs n p < 2^52, got {np}");
     let npq = np * q;
     let f_m = np + p;
     let m = to_i64(f_m);

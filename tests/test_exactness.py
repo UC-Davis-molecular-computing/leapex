@@ -12,13 +12,20 @@ branch of the batch algorithm:
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
   exceptional ring, mostly resolved through dummies and Gillespie steps),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
+* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch),
 * Gillespie's direct method (the reference implementation in the same Rust core).
 
-All batches that straddle the observation time exercise the exact stopping rule.
+All batches that straddle the observation time exercise the exact stopping rule. Each setting also
+asserts the work counters it is meant to exercise, so coverage cannot silently disappear. (At the small
+counts of most of these CRNs the default setting simulates with Gillespie steps only; the decay test
+from n = 5000 switches between batches and Gillespie steps in both directions.)
 
 Seeds are fixed, so the tests are deterministic. A correct implementation fails a given check with
-probability about ``ALPHA`` for a random seed; a real bias of even a few percent in any outcome
-probability produces p-values that are astronomically small at these sample sizes.
+probability about ``ALPHA`` for a random seed. With 40,000 samples the tests reliably detect global
+errors such as a rate or clock that is off by 1% (which shifts the whole distribution), but a localized
+bias needs to be larger to be caught: raising the probability of the single most likely outcome by 10%
+(relative) is detected about 60-90% of the time, by 3% hardly ever. ``scripts/mutation_test.py``
+checks that the plausible bugs in the batch step are caught.
 
 Run with ``python -m unittest tests.test_exactness`` (or pytest).
 """
@@ -47,8 +54,19 @@ SETTINGS: list[tuple[str, dict[str, Any]]] = [
     ("L=9", {"batch_length": 9}),
     ("L=10000", {"batch_length": 10_000}),
     ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
+    ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
     ("gillespie", {"simulator_method": "gillespie"}),
 ]
+
+# Work counters each setting must have exercised (checked after sampling).
+EXPECTED_COUNTERS: dict[str, Callable[[dict[str, int]], bool]] = {
+    "batches only": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "L=2": lambda st: st["batches"] > 0 and st["exceptional_rings"] > 0 and st["direct_steps"] == 0,
+    "L=9": lambda st: st["batches"] > 0 and st["dummies"] > 0 and st["direct_steps"] == 0,
+    "L=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "gillespie": lambda st: st["batches"] == 0 and st["gillespie_steps"] > 0,
+}
 
 
 def sample_configs(sim: Simulation, t: float, num_samples: int) -> np.ndarray:
@@ -66,15 +84,27 @@ class ExactnessTestCase(unittest.TestCase):
         project: Callable[[np.ndarray], Any] = lambda row: tuple(int(v) for v in row),
         samples: int = SAMPLES,
         settings: list[tuple[str, dict[str, Any]]] = SETTINGS,
-    ) -> None:
+        invariant: Callable[[np.ndarray], bool] | None = None,
+    ) -> list[dict[str, int]]:
+        """Run every setting; return the work counters of each. ``invariant`` (e.g. a conservation
+        law) must hold for every sampled row; it matters when ``project`` keeps only part of the row."""
+        all_stats = []
         for seed, (label, kwargs) in enumerate(settings, start=1):
             with self.subTest(setting=label):
                 sim = make_sim(seed=1000 + seed, **kwargs)
                 rows = sample_configs(sim, t, samples)
+                stats = sim.stats
+                all_stats.append(stats)
+                if invariant is not None:
+                    self.assertTrue(all(invariant(r) for r in rows), f"{name} [{label}]: invariant violated")
                 p, bins = chi_square_pvalue((project(r) for r in rows), exact)
                 self.assertGreater(
-                    p, ALPHA, f"{name} [{label}]: chi-square p-value {p:.3g} with {bins} bins; stats {sim.stats}"
+                    p, ALPHA, f"{name} [{label}]: chi-square p-value {p:.3g} with {bins} bins; stats {stats}"
                 )
+                expected = EXPECTED_COUNTERS.get(label)
+                if expected is not None:
+                    self.assertTrue(expected(stats), f"{name} [{label}]: counters not exercised: {stats}")
+        return all_stats
 
 
 class TestClosedForms(ExactnessTestCase):
@@ -99,7 +129,31 @@ class TestClosedForms(ExactnessTestCase):
             return Simulation({a: n}, [(a | b).k(k1).r(k2)], **kw)
 
         sim = make()
-        self.check("isomerization", make, t, binomial_pmf(n, p), lambda r: int(r[sim.state_dict[a]]))
+        self.check(
+            "isomerization", make, t, binomial_pmf(n, p), lambda r: int(r[sim.state_dict[a]]),
+            invariant=lambda r: int(r.sum()) == n,
+        )
+
+    def test_decay_crossing_into_direct_mode(self) -> None:
+        """A -> 0 from n = 5000 to t = 5.5 (mean 20 left): batches while counts are large, Gillespie
+        steps once batches get short, so the default setting switches between the two mid-run."""
+        (a,) = species("A")
+        n, t = 5000, 5.5
+        samples = 5000
+
+        def make(**kw: Any) -> Simulation:
+            return Simulation({a: n}, [a >> None], **kw)
+
+        settings = [("default", {}), ("batches only", {"direct_threshold": 0})]
+        stats = self.check(
+            "decay into direct mode", make, t, binomial_pmf(n, math.exp(-t)), lambda r: int(r[0]),
+            samples=samples, settings=settings,
+        )
+        default = stats[0]
+        self.assertGreater(default["batches"], samples)
+        # the initial ramp (L = 1, 2, 4) takes at most 3 blocks of 32 Gillespie steps per sample; more
+        # than that means the run switched back into direct mode after batching
+        self.assertGreater(default["direct_steps"], 96 * samples)
 
     def test_birth_death(self) -> None:
         """0 -> A (rate k, zeroth order so scaled by volume), A -> 0 (rate mu), from A = 0:
@@ -141,19 +195,22 @@ class TestCME(ExactnessTestCase):
         volume: float | None = None,
         max_count: int | None = None,
         **check_kwargs: Any,
-    ) -> None:
+    ) -> list[dict[str, int]]:
         def make(**kw: Any) -> Simulation:
             return Simulation(init, rxns, volume=volume, **kw)
 
         sim = make()
         exact, leak = cme_distribution(rxns, sim.state_list, init, t, sim.volume, max_count=max_count)
         self.assertLess(leak, 1e-9, "truncated state space too small")
-        self.check(name, make, t, exact, **check_kwargs)
+        return self.check(name, make, t, exact, **check_kwargs)
 
     def test_dimerization(self) -> None:
-        """2M <-> D (k = r = 1) from M = 100 at t = 0.5: the batss paper's Figure 6 comparison."""
+        """2M <-> D (k = r = 1) from M = 100 at t = 0.5: the batss paper's Figure 6 comparison.
+        Here the tiny-target setting exercises the controller's bound recomputation heavily."""
         m, d = species("M D")
-        self.cme_check("dimerization", [(2 * m | d).k(1).r(1)], {m: 100}, 0.5)
+        stats = self.cme_check("dimerization", [(2 * m | d).k(1).r(1)], {m: 100}, 0.5)
+        labels = [label for label, _ in SETTINGS]
+        self.assertGreater(stats[labels.index("target=0.05")]["bound_recomputations"], SAMPLES)
 
     def test_bimolecular_reversible(self) -> None:
         a, b, c = species("A B C")

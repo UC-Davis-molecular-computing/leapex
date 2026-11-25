@@ -84,6 +84,18 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
         "fixed-L bounds cover L-2 instead of L-1 reactions (invalid for the last ring)",
     ),
     (
+        "recompute_keeps_long_batch",
+        "src/simulator.rs",
+        "                l = shrunk.clamp(1, l - 1);\n"
+        "                self.stats.bound_recomputations += 1;\n"
+        "                continue;",
+        "                let shrunk = shrunk.clamp(1, l - 1);\n"
+        "                self.compute_bounds(shrunk - 1);\n"
+        "                self.stats.bound_recomputations += 1;\n"
+        "                return l;",
+        "after a bound recomputation the batch runs with the old, longer L but the shorter L's bounds",
+    ),
+    (
         "exceptional_never_dummy",
         "src/simulator.rs",
         "if v * self.diff[r] < above_lower {",

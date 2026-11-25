@@ -17,6 +17,16 @@ fn value_error(msg: String) -> PyErr {
     PyValueError::new_err(msg)
 }
 
+/// The instant `seconds` from now, or `None` (no limit) for `None`, infinity, or a duration too
+/// large to represent.
+fn deadline_after(seconds: Option<f64>) -> PyResult<Option<Instant>> {
+    match seconds {
+        None => Ok(None),
+        Some(s) if s.is_nan() => Err(value_error("max_wallclock_time must not be NaN".to_string())),
+        Some(s) => Ok(Duration::try_from_secs_f64(s.max(0.0)).ok().and_then(|d| Instant::now().checked_add(d))),
+    }
+}
+
 /// Exact stochastic simulator for a chemical reaction network (the Rust core of
 /// :class:`leap.Simulation`).
 ///
@@ -26,9 +36,10 @@ fn value_error(msg: String) -> PyErr {
 /// reaction is ``rate`` times the product over reactant species of the falling factorial
 /// ``x (x-1) ... (x-m+1)``.
 ///
-/// Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) cannot change the
-/// configuration, so they are not simulated; :meth:`propensities` and :meth:`propensity_bounds`
-/// list the remaining reactions, in their original order.
+/// Reactions that can never change the configuration -- those with no net change (such as
+/// ``A -> A`` or ``A + B -> A + B``) and those with rate constant 0 -- are not simulated;
+/// :meth:`propensities` and :meth:`propensity_bounds` list the remaining reactions, in their
+/// original order. Batch lengths are limited to ``2**40`` (see ALGORITHM.md).
 #[pyclass(module = "leap.leap_rust")]
 pub struct LeapSimulator {
     inner: Simulator,
@@ -89,9 +100,12 @@ impl LeapSimulator {
         if t_max.is_infinite() && !stop_when_silent {
             return Err(value_error("t_max may be infinite only with stop_when_silent=True".to_string()));
         }
-        let deadline = max_wallclock_time.map(|s| Instant::now() + Duration::from_secs_f64(s.max(0.0)));
+        let deadline = deadline_after(max_wallclock_time)?;
         loop {
-            match self.inner.run_steps(t_max, stop_when_silent, CHUNK_STEPS) {
+            // Release the GIL while simulating, so that other Python threads (including the one
+            // through which Jupyter delivers "interrupt kernel" on Windows) can run.
+            let inner = &mut self.inner;
+            match py.detach(|| inner.run_steps(t_max, stop_when_silent, CHUNK_STEPS)) {
                 RunStatus::Reached | RunStatus::Silent => return Ok(()),
                 RunStatus::StepLimit => {}
             }
@@ -135,7 +149,8 @@ impl LeapSimulator {
         for _ in 0..num_samples {
             self.inner.reset(start_config.clone(), start_time).map_err(value_error)?;
             loop {
-                match self.inner.run_steps(end, false, CHUNK_STEPS) {
+                let inner = &mut self.inner;
+                match py.detach(|| inner.run_steps(end, false, CHUNK_STEPS)) {
                     RunStatus::Reached | RunStatus::Silent => break,
                     RunStatus::StepLimit => {
                         if let Err(e) = py.check_signals() {

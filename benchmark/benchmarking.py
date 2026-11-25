@@ -136,6 +136,31 @@ def rebop_model(spec: CRNSpec, n: int):
     return model, init
 
 
+def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -> Callable[[], None]:
+    """A function that runs rebop's simulation core from ``init`` to ``end``.
+
+    ``rebop.Gillespie.run`` wraps its Rust core (``model.gillespie``) and then builds an xarray
+    ``Dataset`` from the result, which costs about half a millisecond per call regardless of the
+    population size -- far more than the whole simulation at small n. leap's and batss's timed regions
+    only record a numpy array, so for a comparison of the simulation algorithms we time rebop's core
+    the same way its own ``run`` calls it (with the seed derived the same way, so the trajectory is
+    unchanged), excluding the Dataset construction. Falls back to the public ``run`` if the core API
+    differs from rebop 0.9's.
+    """
+    import numpy as np
+
+    core = getattr(model, "gillespie", None)
+    if core is None or not hasattr(core, "set_init") or not hasattr(core, "run"):
+        return lambda: model.run(init, end, 1, rng=seed)
+    core_seed = np.random.default_rng(seed).integers(np.iinfo(np.uint64).max, dtype=np.uint64)
+
+    def run() -> None:
+        core.set_init(init)
+        core.run(end, 1, params={}, seed=core_seed, sparse=None, var_names=None)
+
+    return run
+
+
 def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> tuple[Callable[[], None], Callable[[], None], Callable[[], dict]]:
     """Return (run, rewind, stats): run simulates [0, end_time]; rewind restores time 0."""
     end = spec.end_time
@@ -163,10 +188,7 @@ def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: An
         return run, rewind, lambda: {}
     if backend == "rebop":
         model, init = rebop_model(spec, n)
-
-        def run() -> None:
-            model.run(init, end, 1, rng=seed)
-
+        run = rebop_core_runner(model, init, end, seed)
         return run, lambda: None, lambda: {}
     raise ValueError(f"unknown backend {backend!r}")
 
@@ -259,11 +281,13 @@ def benchmark(
             if backend == "leap" and stats_path(spec, data_dir).exists():
                 all_stats = json.loads(stats_path(spec, data_dir).read_text())
             previous: tuple[int, float] | None = None
-            for n in pop_sizes:
+            skipped: list[int] = []
+            for i, n in enumerate(pop_sizes):
                 if previous is not None:
                     predicted = previous[1] * (n / previous[0]) ** 0.9
                     if predicted > 4 * max_seconds:
                         log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):.1f} predicted {predicted:.0f}s; skipping")
+                        skipped = pop_sizes[i:]
                         break
                 seconds, stats = measure(spec, backend, n, seed)
                 previous = (n, seconds)
@@ -278,7 +302,17 @@ def benchmark(
                 log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):<4.1f} {seconds:10.4g} s{extra}")
                 if seconds > max_seconds:
                     log(f"{spec.name:22s} {backend:7s} exceeded {max_seconds}s; skipping larger n")
+                    skipped = pop_sizes[i + 1 :]
                     break
+            # Sizes in the requested range that this run did not measure must not keep values cached
+            # by an earlier run (different code, load or settings), or plots would mix the two.
+            if skipped:
+                for m in skipped:
+                    data.pop(m, None)
+                    all_stats.pop(str(m), None)
+                _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data.items())])
+                if backend == "leap":
+                    _write_json(stats_path(spec, data_dir), all_stats)
 
 
 # --- plotting -------------------------------------------------------------------------------------
