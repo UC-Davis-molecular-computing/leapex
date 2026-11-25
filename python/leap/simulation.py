@@ -170,10 +170,11 @@ class Simulation:
                 correctness): the batch length ``L`` is chosen so that the expected number of
                 exceptional events among ``L`` clock rings is about this value. Defaults to 1.
 
-            max_batch_length: Optional upper limit on the batch length ``L``.
+            max_batch_length: Optional upper limit on the batch length ``L`` (at most ``2**40``, the
+                default).
 
-            batch_length: If given, every batch uses exactly this ``L`` instead of choosing it
-                adaptively (for testing; any value is correct, but most are slow).
+            batch_length: If given, every batch uses exactly this ``L`` (between 1 and ``2**40``)
+                instead of choosing it adaptively (for testing; any value is correct, but most are slow).
 
             direct_threshold: Tuning parameter (it never affects correctness): while the expected
                 number of reactions per batch is below this -- typically because some species with
@@ -181,8 +182,9 @@ class Simulation:
                 Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
                 disables this (batches only). Defaults to 5.
 
-        Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) cannot change the
-        configuration, so they are not simulated (and not counted in :data:`Simulation.stats`).
+        Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) or with rate constant 0
+        cannot change the configuration, so they are not simulated (and not counted in
+        :data:`Simulation.stats`).
         """
         if continuous_time is False:
             raise ValueError("leap simulates CRNs in continuous time only; continuous_time must be None or True")

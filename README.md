@@ -113,12 +113,17 @@ code written for batss typically runs unchanged with `from leap import ...`.
 * `sample_future_configuration` leaves the simulation's configuration unchanged, and
   `sample_silence_time` is implemented.
 * Some CRNs that batss cannot simulate work fine, e.g. $2A \to \emptyset$.
-* Reactions with no net change (e.g. $A \to A$, $A + B \to A + B$) cannot change the configuration, so
-  they are not simulated or counted; a configuration is *silent* when no reaction that changes it can occur.
+* Reactions with no net change (e.g. $A \to A$, $A + B \to A + B$) or with rate constant 0 cannot change
+  the configuration, so they are not simulated or counted; a configuration is *silent* when no reaction
+  that changes it can occur.
+* Mass-action rate units (`.k(..., units=RateConstantUnits.mass_action)`) are converted correctly for
+  reactions of any order (batss's conversion is right only for bimolecular reactions, and it rejects
+  them on unimolecular ones), and `None` works on either side of `>>` and `|`.
 * Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, the expected
   number of exceptional ticks per batch that the batch-length controller aims for), `direct_threshold`
   (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
-  `max_batch_length`, and `batch_length` (a fixed batch length, for testing).
+  `max_batch_length`, and `batch_length` (a fixed batch length, for testing); batch lengths are limited
+  to $2^{40}$.
 
 ## Examples and benchmarks
 

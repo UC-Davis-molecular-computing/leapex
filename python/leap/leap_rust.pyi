@@ -9,8 +9,9 @@ class LeapSimulator:
     constant already divided by ``volume ** (order - 1)``. The propensity of a reaction is ``rate`` times
     the product over reactant species of the falling factorial ``x (x-1) ... (x-m+1)``.
 
-    Reactions with no net change (such as ``A -> A``) cannot change the configuration, so they are not
-    simulated; :meth:`propensities` and :meth:`propensity_bounds` list the remaining reactions, in order.
+    Reactions that can never change the configuration -- with no net change (such as ``A -> A``) or with
+    rate constant 0 -- are not simulated; :meth:`propensities` and :meth:`propensity_bounds` list the
+    remaining reactions, in order. Batch lengths are limited to ``2**40``.
     """
 
     def __init__(
@@ -71,7 +72,7 @@ class LeapSimulator:
     target_exceptions: float
     """Target for ``L * delta``, the expected number of exceptional clock rings per batch."""
     max_batch_length: int
-    """Upper limit on the batch length ``L``."""
+    """Upper limit on the batch length ``L`` (at most ``2**40``)."""
     batch_length: int | None
     """Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice."""
     small_multinomial_threshold: int

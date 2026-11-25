@@ -33,7 +33,8 @@ the volume finite and positive (if the default $V = n$ would be $0$, the user mu
 
 A reaction with $\nu_r = 0$ (such as $A \to A$ or $A + B \to A + B$) is a self-loop of the Markov chain:
 it never changes the configuration, so dropping it does not change the law of the configuration
-process, while keeping it would add to $U$ and $D$ below and shorten batches. leap drops such reactions.
+process, while keeping it would add to $U$ and $D$ below and shorten batches. The same holds for a
+reaction with rate constant 0 (it never fires, but would widen the box below). leap drops both kinds.
 Accordingly a configuration is *silent* when no reaction that changes it can occur.
 
 It is convenient to write each propensity as a product of $o_r$ *linear factors*: one factor
