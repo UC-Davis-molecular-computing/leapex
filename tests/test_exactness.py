@@ -1,0 +1,260 @@
+"""Statistical tests that leap samples from exactly the Gillespie (CME) distribution.
+
+Every test compares the empirical distribution of the configuration at a fixed time with an exact
+distribution (closed form, or the CME solved by matrix exponential in :mod:`tests.exact`) using a
+chi-square goodness-of-fit test. Each CRN is simulated under several settings that exercise every
+branch of the batch algorithm:
+
+* the adaptive batch length (the default),
+* a fixed batch length of 2 (mostly guaranteed reactions, many exceptional rings),
+* a moderate fixed batch length (frequent exceptional rings and dummies),
+* a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
+  exceptional ring, mostly resolved through dummies and Gillespie steps),
+* a large ``target_exceptions`` (long adaptive batches that usually end early),
+* Gillespie's direct method (the reference implementation in the same Rust core).
+
+All batches that straddle the observation time exercise the exact stopping rule.
+
+Seeds are fixed, so the tests are deterministic. A correct implementation fails a given check with
+probability about ``ALPHA`` for a random seed; a real bias of even a few percent in any outcome
+probability produces p-values that are astronomically small at these sample sizes.
+
+Run with ``python -m unittest tests.test_exactness`` (or pytest).
+"""
+
+from __future__ import annotations
+
+import math
+import unittest
+from typing import Any, Callable
+
+import numpy as np
+
+from leap import Simulation, species
+from leap.leap_rust import LeapSimulator
+
+from tests.exact import binomial_pmf, chi_square_pvalue, cme_distribution, poisson_pmf
+
+ALPHA = 1e-5
+SAMPLES = 40_000
+
+# (label, Simulation keyword arguments)
+SETTINGS: list[tuple[str, dict[str, Any]]] = [
+    ("adaptive", {}),
+    ("L=2", {"batch_length": 2}),
+    ("L=9", {"batch_length": 9}),
+    ("L=10000", {"batch_length": 10_000}),
+    ("target=8", {"target_exceptions": 8.0}),
+    ("gillespie", {"simulator_method": "gillespie"}),
+]
+
+
+def sample_configs(sim: Simulation, t: float, num_samples: int) -> np.ndarray:
+    """Configurations at time ``t`` from the simulation's initial configuration (one row per sample)."""
+    return np.array(sim.simulator.sample_future_configurations(t, num_samples), dtype=np.int64)
+
+
+class ExactnessTestCase(unittest.TestCase):
+    def check(
+        self,
+        name: str,
+        make_sim: Callable[..., Simulation],
+        t: float,
+        exact: dict[Any, float],
+        project: Callable[[np.ndarray], Any] = lambda row: tuple(int(v) for v in row),
+        samples: int = SAMPLES,
+        settings: list[tuple[str, dict[str, Any]]] = SETTINGS,
+    ) -> None:
+        for seed, (label, kwargs) in enumerate(settings, start=1):
+            with self.subTest(setting=label):
+                sim = make_sim(seed=1000 + seed, **kwargs)
+                rows = sample_configs(sim, t, samples)
+                p, bins = chi_square_pvalue((project(r) for r in rows), exact)
+                self.assertGreater(
+                    p, ALPHA, f"{name} [{label}]: chi-square p-value {p:.3g} with {bins} bins; stats {sim.stats}"
+                )
+
+
+class TestClosedForms(ExactnessTestCase):
+    def test_decay(self) -> None:
+        """A -> 0 at rate k: A(t) ~ Binomial(n, exp(-k t))."""
+        (a,) = species("A")
+        n, k, t = 60, 1.3, 0.4
+
+        def make(**kw: Any) -> Simulation:
+            return Simulation({a: n}, [(a >> None).k(k)], **kw)
+
+        sim = make()
+        self.check("decay", make, t, binomial_pmf(n, math.exp(-k * t)), lambda r: int(r[sim.state_dict[a]]))
+
+    def test_isomerization(self) -> None:
+        """A <-> B with rates k1, k2 from A = n: A(t) ~ Binomial(n, p(t))."""
+        a, b = species("A B")
+        n, k1, k2, t = 80, 2.0, 0.5, 0.3
+        p = (k2 + k1 * math.exp(-(k1 + k2) * t)) / (k1 + k2)
+
+        def make(**kw: Any) -> Simulation:
+            return Simulation({a: n}, [(a | b).k(k1).r(k2)], **kw)
+
+        sim = make()
+        self.check("isomerization", make, t, binomial_pmf(n, p), lambda r: int(r[sim.state_dict[a]]))
+
+    def test_birth_death(self) -> None:
+        """0 -> A (rate k, zeroth order so scaled by volume), A -> 0 (rate mu), from A = 0:
+        A(t) ~ Poisson(k V / mu (1 - exp(-mu t)))."""
+        (a,) = species("A")
+        k, mu, volume, t = 5.0, 1.5, 10.0, 1.0
+        mean = k * volume / mu * (1 - math.exp(-mu * t))
+
+        def make(**kw: Any) -> Simulation:
+            return Simulation({a: 0}, [(None >> a).k(k), (a >> None).k(mu)], volume=volume, **kw)
+
+        self.check("birth-death", make, t, poisson_pmf(mean, 200), lambda r: int(r[0]))
+
+    def test_birth_death_large_counts(self) -> None:
+        """The same with mean ~ 3000, where batches are long: checks the bulk path at scale."""
+        (a,) = species("A")
+        k, mu, volume, t = 2.0, 0.7, 1500.0, 2.0
+        mean = k * volume / mu * (1 - math.exp(-mu * t))
+
+        def make(**kw: Any) -> Simulation:
+            return Simulation({a: 0}, [(None >> a).k(k), (a >> None).k(mu)], volume=volume, **kw)
+
+        # one reaction at a time is slow here (~1e4 reactions per sample), so only batched settings
+        settings = [("adaptive", {}), ("L=200", {"batch_length": 200}), ("target=8", {"target_exceptions": 8.0})]
+        self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
+
+
+class TestCME(ExactnessTestCase):
+    def cme_check(
+        self,
+        name: str,
+        rxns: list,
+        init: dict,
+        t: float,
+        volume: float | None = None,
+        max_count: int | None = None,
+        **check_kwargs: Any,
+    ) -> None:
+        def make(**kw: Any) -> Simulation:
+            return Simulation(init, rxns, volume=volume, **kw)
+
+        sim = make()
+        exact, leak = cme_distribution(rxns, sim.state_list, init, t, sim.volume, max_count=max_count)
+        self.assertLess(leak, 1e-9, "truncated state space too small")
+        self.check(name, make, t, exact, **check_kwargs)
+
+    def test_dimerization(self) -> None:
+        """2M <-> D (k = r = 1) from M = 100 at t = 0.5: the batss paper's Figure 6 comparison."""
+        m, d = species("M D")
+        self.cme_check("dimerization", [(2 * m | d).k(1).r(1)], {m: 100}, 0.5)
+
+    def test_bimolecular_reversible(self) -> None:
+        a, b, c = species("A B C")
+        self.cme_check("A+B<->C", [(a + b | c).k(1.5).r(0.8)], {a: 30, b: 20}, 0.7)
+
+    def test_order_three(self) -> None:
+        """2X + Y -> 3X (order 3) and X -> Y: exercises the X(X-1)Y / V^2 propensity."""
+        x, y = species("X Y")
+        self.cme_check("2X+Y->3X", [(2 * x + y >> 3 * x).k(1), (x >> y).k(1)], {x: 10, y: 30}, 0.5)
+
+    def test_triple_multiplicity(self) -> None:
+        """3A -> 3B and B -> A: a reactant of multiplicity 3 consumed entirely."""
+        a, b = species("A B")
+        self.cme_check("3A->3B", [(3 * a >> 3 * b).k(2), (b >> a).k(1)], {a: 40, b: 5}, 0.4)
+
+    def test_catalyst(self) -> None:
+        """B + X -> B + Y with a large constant catalyst count, and Y -> X."""
+        b, x, y = species("B X Y")
+        self.cme_check("catalyst", [(b + x >> b + y).k(1), (y >> x).k(0.5)], {b: 1000, x: 50}, 0.3)
+
+    def test_lotka_volterra_small(self) -> None:
+        """Lotka-Volterra from R = F = 15 (open system: CME truncated, leak checked)."""
+        r, f = species("R F")
+        self.cme_check(
+            "lotka-volterra",
+            [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None],
+            {r: 15, f: 15},
+            0.6,
+            max_count=150,
+        )
+
+    def test_annihilation_to_nothing(self) -> None:
+        """2A -> 0 together with 0 -> A (batss cannot simulate 2A -> 0)."""
+        (a,) = species("A")
+        self.cme_check("2A->0", [(2 * a >> None).k(1), (None >> a).k(3)], {a: 40}, 0.8, volume=10.0, max_count=200)
+
+
+class TestExactStoppingTimes(unittest.TestCase):
+    """Stopping many times must not change the distribution: each stop discards sampled future
+    information (the time of the next clock ring), which is only correct if the stopping rule is exact."""
+
+    def test_many_stops_dimerization(self) -> None:
+        m, d = species("M D")
+        rxns = [(2 * m | d).k(1).r(1)]
+        t, stops, samples = 0.5, 25, 20_000
+        sim = Simulation({m: 100}, rxns)
+        exact, _ = cme_distribution(rxns, sim.state_list, {m: 100}, t, sim.volume)
+        for label, kwargs in [("adaptive", {}), ("L=30", {"batch_length": 30}), ("target=8", {"target_exceptions": 8})]:
+            with self.subTest(setting=label):
+                sim = Simulation({m: 100}, rxns, seed=7, **kwargs)
+                rust: LeapSimulator = sim.simulator
+                init = list(rust.config)
+                rows = []
+                for _ in range(samples):
+                    rust.reset(init, 0.0)
+                    for k in range(1, stops + 1):
+                        rust.run(t * k / stops)
+                    rows.append(tuple(rust.config))
+                p, bins = chi_square_pvalue(rows, exact)
+                self.assertGreater(p, ALPHA, f"[{label}] p = {p:.3g}")
+
+    def test_history_interval_does_not_bias(self) -> None:
+        """Through the Python API: a run recorded every 0.05 matches the exact law at each recorded time."""
+        (a,) = species("A")
+        n, k = 200, 1.0
+        times = [0.25, 0.5, 1.0]
+        trials = 3000
+        values: dict[float, list[int]] = {tt: [] for tt in times}
+        for trial in range(trials):
+            sim = Simulation({a: n}, [(a >> None).k(k)], seed=trial)
+            sim.run(1.0, 0.05, timer=False)
+            h = sim.history
+            for tt in times:
+                values[tt].append(int(h.loc[tt, "A"]))
+        for tt in times:
+            p, _ = chi_square_pvalue(values[tt], binomial_pmf(n, math.exp(-k * tt)))
+            self.assertGreater(p, ALPHA, f"t={tt}: p = {p:.3g}")
+
+
+class TestAgainstRebop(unittest.TestCase):
+    """leap and rebop (an independent Gillespie implementation) agree on a nonlinear open CRN."""
+
+    def test_lotka_volterra_means(self) -> None:
+        try:
+            import rebop  # type: ignore
+        except ImportError:
+            self.skipTest("rebop not installed")
+        from scipy.stats import ks_2samp
+
+        r, f = species("R F")
+        n, t, samples = 1000, 1.0, 2000
+        rxns = [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None]
+        sim = Simulation({r: n // 2, f: n // 2}, rxns, seed=3)
+        leap_rows = sample_configs(sim, t, samples)
+        g = rebop.Gillespie()
+        g.add_reaction(1.0, ["R"], ["R", "R"])
+        g.add_reaction(1.0 / n, ["R", "F"], ["F", "F"])
+        g.add_reaction(1.0, ["F"], [])
+        rebop_r, rebop_f = [], []
+        for i in range(samples):
+            ds = g.run({"R": n // 2, "F": n // 2}, t, 1, rng=i)
+            rebop_r.append(int(ds["R"].values[-1]))
+            rebop_f.append(int(ds["F"].values[-1]))
+        for name, column, other in [("R", sim.state_dict[r], rebop_r), ("F", sim.state_dict[f], rebop_f)]:
+            p = ks_2samp(leap_rows[:, column], other).pvalue
+            self.assertGreater(p, ALPHA, f"{name}: KS p = {p:.3g}")
+
+
+if __name__ == "__main__":
+    unittest.main()

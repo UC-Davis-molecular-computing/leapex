@@ -217,16 +217,19 @@ impl Simulator {
         !(self.total_propensity() > 0.0)
     }
 
-    /// Lower and upper propensity bounds `(l, u)` used by a batch of length `batch_length` from
-    /// the current configuration (exposed for testing).
+    /// Lower and upper propensity bounds `(l, u) = (a(x_lo), a(x_hi))` for a batch of length
+    /// `batch_length` from the current configuration (exposed for testing). Both are computed by
+    /// [`Crn::propensity`], whose rounding is monotone, so `l <= a(x) <= u` holds exactly in
+    /// floating point for every `x` in the box. (The batch itself never uses `u` directly, only
+    /// `l` and the telescoped differences `u - l` and `a(x) - l`, which are mutually consistent
+    /// in the same sense.)
     pub fn propensity_bounds(&self, batch_length: u64) -> (Vec<f64>, Vec<f64>) {
         let q = self.crn.num_species;
         let m = self.crn.num_reactions();
         let (mut lo, mut hi) = (vec![0; q], vec![0; q]);
-        let (mut lower, mut diff) = (vec![0.0; m], vec![0.0; m]);
-        self.crn
-            .compute_bounds(&self.config, batch_length.max(1) - 1, &mut lo, &mut hi, &mut lower, &mut diff);
-        let upper = lower.iter().zip(&diff).map(|(l, d)| l + d).collect();
+        self.crn.reachable_box(&self.config, batch_length.max(1) - 1, &mut lo, &mut hi);
+        let lower = (0..m).map(|r| self.crn.propensity(r, &lo)).collect();
+        let upper = (0..m).map(|r| self.crn.propensity(r, &hi)).collect();
         (lower, upper)
     }
 

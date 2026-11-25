@@ -1,0 +1,350 @@
+"""Tests of the leap Python API: CRN notation, the Simulation interface (the same as batss's),
+reproducibility, propensity bounds, and error handling.
+
+Run with ``python -m unittest tests.test_api`` (or pytest).
+"""
+
+from __future__ import annotations
+
+import math
+import pickle
+import unittest
+
+import numpy as np
+import pandas as pd
+
+from leap import CRN, Reaction, RateConstantUnits, Simulation, avogadro, species, time_trials
+from leap.crn import replace_reversible_rxns
+from leap.leap_rust import LeapSimulator
+
+
+class TestNotation(unittest.TestCase):
+    def test_species(self) -> None:
+        a, b, c = species("A B C")
+        self.assertEqual(["A", "B", "C"], [s.name for s in (a, b, c)])
+        self.assertEqual((a, b), species(["A", "B"]))
+        with self.assertRaises(ValueError):
+            species("A A")
+        self.assertEqual("A", repr(a))
+        self.assertFalse(a.is_special_specie)
+
+    def test_reaction_notation(self) -> None:
+        a, b, c = species("A B C")
+        rxn = (a + 2 * b >> 3 * c).k(2.5)
+        self.assertEqual([a, b, b], sorted(rxn.reactants.species))  # order within a side is irrelevant
+        self.assertEqual([c, c, c], rxn.products.species)
+        self.assertEqual(2.5, rxn.rate_constant)
+        self.assertEqual("A + B -->(2.5) C + C + C", str((a + b >> 3 * c).k(2.5)))
+        self.assertEqual([], (a >> None).products.species)
+        self.assertEqual([], (None >> a).reactants.species)
+        self.assertEqual([a, b], (a + b >> c).reactants.species)
+        self.assertEqual([a, a, b], (2 * a + b >> c).reactants.species)
+        self.assertEqual([a, b, a, b], (2 * (a + b) >> c).reactants.species)
+
+    def test_reversible(self) -> None:
+        a, b, c, d = species("A B C D")
+        rxn: Reaction = (a + b | c + d).k(2).r(3)
+        self.assertTrue(rxn.reversible)
+        forward, reverse = replace_reversible_rxns([rxn])
+        self.assertEqual([a, b], forward.reactants.species)
+        self.assertEqual([c, d], reverse.reactants.species)
+        self.assertEqual(2, forward.rate_constant)
+        self.assertEqual(3, reverse.rate_constant)
+        with self.assertRaises(ValueError):
+            (a >> b).r(2)
+
+    def test_mass_action_units(self) -> None:
+        a, b = species("A B")
+        rxn = (a + b >> a).k(avogadro, units=RateConstantUnits.mass_action)
+        self.assertAlmostEqual(1.0, rxn.rate_constant_stochastic)
+        with self.assertRaises(ValueError):
+            (a >> b).k(1, units=RateConstantUnits.mass_action)
+
+    def test_exported_rates_scale_with_volume(self) -> None:
+        a, b = species("A B")
+        rxns = [(None >> a).k(2), (a >> b).k(3), (a + b >> None).k(5), (2 * a + b >> a).k(7)]
+        crn = CRN(rxns, [a, b])
+        exported = crn.exportable_reactions(volume=10.0)
+        self.assertEqual([([], [0], 20.0), ([0], [1], 3.0), ([0, 1], [], 0.5), ([0, 0, 1], [0], 0.07)], exported)
+
+
+class TestSimulationInterface(unittest.TestCase):
+    def setUp(self) -> None:
+        self.r, self.f = species("R F")
+        self.rxns = [self.r >> 2 * self.r, (self.r + self.f >> 2 * self.f).k(1), self.f >> None]
+
+    def test_run_records_history(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0)
+        sim.run(2.0, 0.25, timer=False)
+        h = sim.history
+        self.assertIsInstance(h, pd.DataFrame)
+        self.assertEqual(["F", "R"], list(h.columns))
+        self.assertEqual([0.25 * i for i in range(9)], list(h.index))
+        self.assertEqual("time (continuous units)", h.index.name)
+        self.assertEqual(2.0, sim.time)
+        self.assertEqual(1000, sim.n)
+        self.assertEqual(1000, sim.volume)
+        np.testing.assert_array_equal(h.iloc[-1].to_numpy(), sim.config_array)
+        # run is relative: a second call continues from the current time
+        sim.run(1.0, 0.5, timer=False)
+        self.assertEqual(3.0, sim.time)
+        self.assertEqual([2.5, 3.0], list(sim.history.index[-2:]))
+
+    def test_history_interval_function_and_stopping_interval(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0)
+        sim.run(4.0, history_interval=lambda t: 1.0 if t < 2 else 2.0, stopping_interval=0.1, timer=False)
+        self.assertEqual([0.0, 1.0, 2.0, 4.0], list(sim.history.index))
+
+    def test_floating_point_schedule_does_not_duplicate_last_record(self) -> None:
+        sim = Simulation({self.r: 50, self.f: 50}, self.rxns, seed=1)
+        sim.run(10.0, 0.01, timer=False)
+        self.assertEqual(1001, len(sim.history))
+        self.assertTrue(sim.history.index.is_unique)
+
+    def test_reproducible_with_seed(self) -> None:
+        def history(seed: int) -> pd.DataFrame:
+            sim = Simulation({self.r: 5000, self.f: 5000}, self.rxns, seed=seed)
+            sim.run(3.0, 0.1, timer=False)
+            return sim.history
+
+        pd.testing.assert_frame_equal(history(11), history(11))
+        self.assertFalse(history(11).equals(history(12)))
+
+    def test_wallclock_interruptions_do_not_change_the_result(self) -> None:
+        """Returning control to Python mid-interval (as progress bars do) must not change the sample."""
+
+        def final(max_wallclock: float | None) -> list[int]:
+            rust = Simulation({self.r: 50_000, self.f: 50_000}, self.rxns, seed=5).simulator
+            while rust.time < 2.0:
+                rust.run(2.0, max_wallclock)
+            return rust.config
+
+        self.assertEqual(final(None), final(0.0))
+
+    def test_run_until_condition(self) -> None:
+        n = 1000
+        sim = Simulation({self.r: n // 2, self.f: n // 2}, self.rxns, seed=0)
+
+        def extinct(config: dict) -> bool:
+            return config.get(self.r, 0) == 0 or config.get(self.f, 0) == 0
+
+        sim.run(extinct, 0.5, timer=False)
+        self.assertTrue(extinct(sim.config_dict))
+        self.assertEqual(sim.time, sim.history.index[-1])
+
+    def test_run_until_silent(self) -> None:
+        leader, follower = species("L F")
+        sim = Simulation({leader: 20}, [2 * leader >> leader + follower], seed=1)
+        sim.run()  # until silent
+        self.assertEqual({leader: 1, follower: 19}, sim.config_dict)
+        self.assertTrue(sim.silent())
+        silence = sim.time
+        self.assertTrue(0 < silence < math.inf)
+        self.assertEqual(silence, sim.history.index[-1])
+        # a fixed-time run of a silent configuration just advances time
+        sim.run(5.0, 1.0, timer=False)
+        self.assertEqual(silence + 5.0, sim.time)
+        self.assertEqual({leader: 1, follower: 19}, sim.config_dict)
+        t = sim.sample_silence_time()
+        self.assertTrue(0 < t < math.inf)
+        self.assertEqual({leader: 1, follower: 19}, sim.config_dict)
+
+    def test_reset_and_set_config(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0)
+        sim.run(1.0, 0.5, timer=False)
+        sim.reset()
+        self.assertEqual(0.0, sim.time)
+        self.assertEqual(1, len(sim.history))
+        self.assertEqual({self.r: 500, self.f: 500}, sim.config_dict)
+        sim.reset({self.r: 7})
+        self.assertEqual({self.r: 7}, sim.config_dict)
+        sim.set_config({self.r: 3, self.f: 4})
+        self.assertEqual({self.r: 3, self.f: 4}, sim.config_dict)
+        self.assertEqual(2, len(sim.history))
+        sim.set_config(np.array([1, 2]))
+        self.assertEqual({self.f: 1, self.r: 2}, sim.config_dict)
+
+    def test_sample_future_configuration(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0)
+        sim.run(1.0, 1.0, timer=False)
+        before = sim.config_dict
+        samples = sim.sample_future_configuration(0.5, num_samples=20)
+        self.assertEqual((20, 2), samples.shape)
+        self.assertEqual(["F", "R"], list(samples.columns))
+        self.assertEqual("trial #", samples.index.name)
+        self.assertEqual(before, sim.config_dict)  # unchanged
+        self.assertEqual(1.0, sim.time)
+        self.assertGreater(samples.drop_duplicates().shape[0], 1)
+
+    def test_time_units(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, time_units="seconds", seed=1)
+        sim.run(1.0, 0.5, timer=False)
+        self.assertIsInstance(sim.history.index, pd.TimedeltaIndex)
+        self.assertEqual(pd.Timedelta(seconds=1), sim.history.index[-1])
+
+    def test_reactions_string(self) -> None:
+        sim = Simulation({self.r: 5, self.f: 5}, self.rxns)
+        # .k(1) stores the int as given (as in batss), so it prints as 1 rather than 1.0
+        self.assertEqual("R -->(1.0) R + R\nR + F -->(1) F + F\nF -->(1.0) ", sim.reactions)
+
+    def test_pickle(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0)
+        sim.run(1.0, 0.5, timer=False)
+        clone = pickle.loads(pickle.dumps(sim))
+        self.assertEqual(sim.config_dict, clone.config_dict)
+        self.assertEqual(1.0, clone.time)
+        clone.run(1.0, 0.5, timer=False)
+        self.assertEqual(2.0, clone.time)
+        self.assertEqual(5, len(clone.history))
+
+    def test_volume_default_and_explicit(self) -> None:
+        a, b = species("A B")
+        rxns = [(a + b >> 2 * b).k(1)]
+        sim = Simulation({a: 90, b: 10}, rxns)
+        self.assertEqual(100, sim.volume)
+        # propensity = k / V * A * B
+        self.assertAlmostEqual(90 * 10 / 100, sim.simulator.total_propensity())
+        sim = Simulation({a: 90, b: 10}, rxns, volume=3.0)
+        self.assertAlmostEqual(90 * 10 / 3, sim.simulator.total_propensity())
+
+    def test_snapshots_and_progress_bar(self) -> None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from leap.snapshot import HistoryPlotter, StatePlotter
+
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=1)
+        sim.add_snapshot(StatePlotter())
+        sim.add_snapshot(HistoryPlotter())
+        sim.run(1.0, 0.25)
+        sim.set_snapshot_index(2)
+        sim.set_snapshot_time(0.5)
+        self.assertEqual(0.5, sim.snapshots[0].time)
+        sim2 = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=1)
+        sim2.run(1.0, 0.25, timer=True)  # default progress bar is added and removed
+        self.assertEqual([], sim2.snapshots)
+
+    def test_time_trials(self) -> None:
+        leader, follower = species("L F")
+        df = time_trials([2 * leader >> leader + follower], [10, 20], lambda n: {leader: n}, num_trials=5)
+        self.assertEqual(10, len(df))
+        self.assertEqual({10, 20}, set(df["n"]))
+
+    def test_gillespie_method(self) -> None:
+        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0, simulator_method="gillespie")
+        sim.run(1.0, 0.5, timer=False)
+        self.assertEqual("gillespie", sim.simulator.method)
+        stats = sim.stats
+        self.assertEqual(stats["reactions"], stats["gillespie_steps"])
+        self.assertEqual(0, stats["batches"])
+        self.assertEqual("leap", Simulation({self.r: 5}, self.rxns, simulator_method="crn").simulator_method)
+
+
+class TestErrors(unittest.TestCase):
+    def test_bad_inputs(self) -> None:
+        a, b = species("A B")
+        (c,) = species("C")
+        rxns = [a >> b]
+        with self.assertRaises(ValueError):
+            Simulation({c: 1}, rxns)  # species not in reactions
+        with self.assertRaises(ValueError):
+            Simulation({a: -1}, rxns)
+        with self.assertRaises(ValueError):
+            Simulation({a: 1.5}, rxns)
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, continuous_time=False)
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, simulator_method="multibatch")
+        with self.assertRaises(TypeError):
+            Simulation({a: 1}, {(a, b): (b, b)})  # population-protocol dict rule
+        with self.assertRaises(ValueError):
+            Simulation({}, rxns)  # empty configuration needs an explicit volume
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, batch_length=0)
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, rxns, target_exceptions=0)
+        with self.assertRaises(ValueError):
+            Simulation({a: 1}, [(a >> b).k(-1)])
+        self.assertEqual({a: 1000000}, Simulation({a: 1e6}, rxns).config_dict)  # integral floats are fine
+
+    def test_bad_run_arguments(self) -> None:
+        a, b = species("A B")
+        sim = Simulation({a: 10}, [a >> b])
+        with self.assertRaises(ValueError):
+            sim.run(1.0, history_interval=0, timer=False)
+        with self.assertRaises(ValueError):
+            sim.run(-1.0, timer=False)
+        with self.assertRaises(TypeError):
+            sim.run("forever", timer=False)  # type: ignore
+        with self.assertRaises(ValueError):
+            sim.simulator.run(math.inf)  # infinite time needs stop_when_silent
+
+
+class TestRustSimulator(unittest.TestCase):
+    def test_propensity_bounds(self) -> None:
+        # A + B -> 2B (c = 0.5), A -> 0 (c = 2), from A = 10, B = 4
+        rust = LeapSimulator([10, 4], [([0, 1], [1, 1], 0.5), ([0], [], 2.0)], seed=1)
+        lower, upper = rust.propensity_bounds(1)
+        self.assertEqual(lower, upper)
+        self.assertEqual([0.5 * 10 * 4, 2.0 * 10], lower)
+        # L = 4 (h = 3): A in [7, 10], B in [4, 7]
+        lower, upper = rust.propensity_bounds(4)
+        self.assertEqual([0.5 * 7 * 4, 2.0 * 7], lower)
+        self.assertEqual([0.5 * 10 * 7, 2.0 * 10], upper)
+        # L = 100: A can reach 0
+        lower, upper = rust.propensity_bounds(100)
+        self.assertEqual([0.0, 0.0], lower)
+
+    def test_bounds_hold_along_trajectories(self) -> None:
+        """l <= a(x) <= u in every configuration reachable within L - 1 reactions.
+
+        Walks pick uniformly among the *applicable* reactions (not by propensity), so unlikely but
+        reachable configurations are visited too."""
+        rxns = [([0, 0], [1], 0.01), ([1], [0, 0], 1.0), ([0, 1], [2], 0.02), ([2], [], 0.3), ([], [0], 5.0)]
+        changes = []
+        for reactants, products, _ in rxns:
+            change = np.zeros(3, dtype=np.int64)
+            np.subtract.at(change, reactants, 1)
+            np.add.at(change, products, 1)
+            changes.append(change)
+        rng = np.random.default_rng(0)
+        for trial in range(300):
+            x0 = [int(v) for v in rng.integers(0, 60, size=3)]
+            length = int(rng.integers(1, 40))
+            rust = LeapSimulator(x0, rxns, seed=trial)
+            lower, upper = rust.propensity_bounds(length)
+            x = np.array(x0)
+            for step in range(length):
+                rust.reset([int(v) for v in x])
+                props = rust.propensities()
+                for r in range(len(rxns)):
+                    self.assertLessEqual(lower[r], props[r], f"trial {trial} step {step} reaction {r}")
+                    self.assertLessEqual(props[r], upper[r], f"trial {trial} step {step} reaction {r}")
+                applicable = [r for r in range(len(rxns)) if props[r] > 0]
+                if not applicable or step == length - 1:
+                    break
+                x = x + changes[int(rng.choice(applicable))]
+                self.assertTrue((x >= 0).all())
+
+    def test_long_batches_at_large_counts(self) -> None:
+        """At large counts the adaptive batch length is long, so batches are few."""
+        r, f = species("R F")
+        n = 10**7
+        sim = Simulation({r: n // 2, f: n // 2}, [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None], seed=2)
+        sim.run(1.0, 1.0, timer=False)
+        stats = sim.stats
+        self.assertGreater(stats["reactions"], 0.9e7)
+        self.assertGreater(stats["reactions"] / stats["batches"], 500)
+
+    def test_extreme_counts(self) -> None:
+        """Counts near 1e15 (well beyond 2^53 in products) run without overflow or precision trouble."""
+        x, y = species("X Y")
+        n = 10**15
+        sim = Simulation({x: n, y: n}, [(2 * x + y >> 3 * x).k(1), (x >> y).k(1)], seed=4)
+        sim.run(1e-4, 1e-4, timer=False)
+        self.assertEqual(2 * n, sum(sim.config_dict.values()))
+        self.assertGreater(sim.stats["reactions"], 10**10)
+
+
+if __name__ == "__main__":
+    unittest.main()
