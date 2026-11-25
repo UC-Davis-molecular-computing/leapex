@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter, deque
-from typing import Hashable, Iterable, Sequence
+from typing import Any, Hashable, Iterable, Mapping, Sequence
 
 import numpy as np
 import scipy.sparse as sp
@@ -127,7 +127,7 @@ def cme_distribution(
 
 
 def chi_square_pvalue(
-    samples: Iterable[Hashable], expected: dict[Hashable, float], min_expected: float = 5.0
+    samples: Iterable[Hashable], expected: Mapping[Any, float], min_expected: float = 5.0
 ) -> tuple[float, int]:
     """Chi-square goodness-of-fit p-value of the samples against the exact distribution.
 

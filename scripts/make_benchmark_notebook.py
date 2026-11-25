@@ -1,0 +1,161 @@
+"""Generate benchmark/benchmark.ipynb, which plots the cached results of benchmark/run_benchmarks.py:
+
+    python scripts/make_benchmark_notebook.py
+    python -m jupyter nbconvert --to notebook --execute --inplace benchmark/benchmark.ipynb
+"""
+
+from pathlib import Path
+
+import nbformat as nbf
+
+cells: list[tuple[str, str]] = []
+
+
+def md(text: str) -> None:
+    cells.append(("markdown", text.strip("\n")))
+
+
+def code(text: str) -> None:
+    cells.append(("code", text.strip("\n")))
+
+
+md(r"""
+# Benchmarks: leap vs batss vs rebop
+
+This notebook plots run times of three exact stochastic simulators on the five CRNs used as benchmarks
+in the batss paper:
+
+* **leap** (this package): batches of $\Theta(\sqrt{n})$ reactions from propensity bounds.
+* **[batss](https://github.com/UC-Davis-molecular-computing/batss)**: batching of a transformed CRN
+  (padded with filler species so that it becomes a generalized population protocol).
+* **[rebop](https://github.com/Armavica/rebop)**: a fast Rust implementation of Gillespie's direct method,
+  one reaction at a time.
+
+Each point is the wall-clock time (median of up to 5 runs for fast cases) to simulate from time 0 to the
+CRN's benchmark end time (the same end times as the batss paper), starting from the paper's initial
+conditions scaled to total initial count $n$. Rate constants are converted exactly as in batss's own
+benchmark (`volume=n` for leap and batss; order-$o$ rate constants divided by $n^{o-1}$ for rebop).
+
+The measurements are made by `python benchmark/run_benchmarks.py`, which caches them in `benchmark/data/`;
+this notebook only reads that cache. A (CRN, simulator) series stops when a run exceeds 30 seconds or is
+predicted to exceed 2 minutes.
+""")
+
+code(r"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+sys.path.insert(0, str(Path.cwd()))
+from benchmarking import SPECS, BACKENDS, DATA_DIR, plot_runtimes, load_runtimes, speedup_table, stats_path
+
+machine = (DATA_DIR / 'machine.txt').read_text() if (DATA_DIR / 'machine.txt').exists() else 'unknown'
+print(machine)
+""")
+
+md(r"""
+## Run time vs population size
+""")
+
+code(r"""
+fig, axes = plt.subplots(2, 3, figsize=(15, 9))
+for ax, spec in zip(axes.flat, SPECS):
+    plot_runtimes(spec, ax)
+axes.flat[-1].axis('off')
+fig.tight_layout()
+""")
+
+md(r"""
+## Speedup of leap
+
+`leap vs batss` is batss's run time divided by leap's at the same $n$ (and likewise for rebop), so values
+above 1 mean leap is faster.
+""")
+
+code(r"""
+table = speedup_table()
+pd.set_option('display.float_format', lambda v: f'{v:.3g}')
+table
+""")
+
+code(r"""
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+for ax, other in zip(axes, ['batss', 'rebop']):
+    for spec in SPECS:
+        sub = table[table['CRN'] == spec.name].dropna(subset=[f'leap vs {other}'])
+        ax.loglog(sub['n'], sub[f'leap vs {other}'], 'o-', label=spec.name)
+    ax.axhline(1, color='gray', lw=1)
+    ax.set_xlabel('initial molecular count n')
+    ax.set_title(f'speedup of leap over {other}')
+    ax.grid(True, which='major', alpha=0.3)
+axes[0].set_ylabel('run time ratio')
+axes[0].legend()
+fig.tight_layout()
+""")
+
+md(r"""
+## Why leap scales like $\sqrt{n}$
+
+Each batch costs a constant amount of work (one geometric, one multinomial over the reaction channels, one
+gamma variate, and at most one individually handled reaction), so what matters is the number of reactions
+per batch. These are leap's own counters for the benchmark runs: reactions per batch grow like $\sqrt{n}$ for
+every CRN. The constant differs between CRNs: it is smallest for the Oregonator, whose $X_1$ repeatedly drops
+to low counts, where the propensity bounds must be tight and batches short.
+""")
+
+code(r"""
+fig, ax = plt.subplots(figsize=(6, 4.5))
+for spec in SPECS:
+    path = stats_path(spec)
+    if not path.exists():
+        continue
+    stats = json.loads(path.read_text())
+    ns = sorted(int(n) for n in stats)
+    per_batch = [stats[str(n)]['reactions'] / max(stats[str(n)]['batches'], 1) for n in ns]
+    ax.loglog(ns, per_batch, 'o-', label=spec.name)
+ns = np.logspace(2, 12, 11)
+ax.loglog(ns, np.sqrt(ns), 'k--', lw=1, label=r'$\sqrt{n}$')
+ax.set_xlabel('initial molecular count n')
+ax.set_ylabel('reactions per batch')
+ax.grid(True, which='major', alpha=0.3)
+ax.legend(fontsize=8)
+p = ax.set_title('leap: reactions per batch')
+""")
+
+code(r"""
+rows = []
+for spec in SPECS:
+    path = stats_path(spec)
+    if not path.exists():
+        continue
+    stats = json.loads(path.read_text())
+    runtimes = load_runtimes(spec, 'leap')
+    for n in sorted(int(k) for k in stats):
+        s = stats[str(n)]
+        rows.append({
+            'CRN': spec.name, 'n': n, 'reactions': s['reactions'], 'batches': s['batches'],
+            'reactions/batch': s['reactions'] / max(s['batches'], 1),
+            'exceptional rings/batch': s['exceptional_rings'] / max(s['batches'], 1),
+            'ns/reaction': 1e9 * runtimes.get(n, np.nan) / max(s['reactions'], 1),
+            'us/batch': 1e6 * runtimes.get(n, np.nan) / max(s['batches'], 1),
+        })
+pd.DataFrame(rows)
+""")
+md(r"""
+The time per batch is roughly constant (well under a microsecond), and the fraction of batches that end
+with an exceptional ring stays near $1 - e^{-1} \approx 0.63$: the batch-length controller aims for one
+expected exceptional ring per batch (`target_exceptions=1`), which maximizes the expected number of reactions
+per batch to within a few percent.
+""")
+
+nb = nbf.v4.new_notebook()
+nb.cells = [nbf.v4.new_markdown_cell(src) if kind == "markdown" else nbf.v4.new_code_cell(src) for kind, src in cells]
+nb.metadata["kernelspec"] = {"display_name": "Python 3", "language": "python", "name": "python3"}
+nb.metadata["language_info"] = {"name": "python"}
+out = Path(__file__).resolve().parent.parent / "benchmark" / "benchmark.ipynb"
+nbf.write(nb, out)
+print(f"wrote {out}")

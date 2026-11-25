@@ -1,0 +1,340 @@
+"""
+Benchmark leap against batss and rebop on the five CRNs of the batss paper.
+
+The CRN definitions (reactions, rate constants, initial conditions, and benchmark end times) are
+copied from batss's ``benchmark/generate_gallery_figures.py``, the authoritative definitions of the
+paper's benchmark CRNs. Rate conventions are matched exactly as in batss's own benchmark:
+leap and batss get ``volume=n``; rebop (which has no notion of volume) gets every order-``o``
+rate constant divided by ``n ** (o - 1)``.
+
+Each measurement times one simulation from time 0 to the CRN's benchmark end time, excluding the
+construction of the simulator. Results are cached in ``data/<CRN>_runtime_<backend>_t<end>.json``
+as ``[[n, seconds], ...]`` (the same format batss uses), and leap's work counters in
+``data/<CRN>_stats_leap_t<end>.json``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import statistics
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Callable, Iterable
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+
+@dataclass
+class CRNSpec:
+    name: str
+    """Name used in plots and cache filenames."""
+
+    build: Callable[[ModuleType], tuple[list[Any], Callable[[int], dict[Any, int]]]]
+    """Given the package module (``leap`` or ``batss``), return (reactions, n -> initial counts)."""
+
+    end_time: float
+    """Simulated end time of the runtime benchmark."""
+
+    trajectory_end_time: float
+    """End time used for trajectory plots."""
+
+
+def _dimerization(pkg: ModuleType):
+    m, d = pkg.species("M D")
+    return [(m + m >> d).k(1), (d >> m + m).k(1)], lambda n: {m: n}
+
+
+def _lotka_volterra(pkg: ModuleType):
+    r, f = pkg.species("R F")
+    return [(r + f >> 2 * f).k(1), (r >> 2 * r).k(1), (f >> None).k(1)], lambda n: {r: n // 2, f: n - n // 2}
+
+
+def _rossler(pkg: ModuleType):
+    y1, y2, y3 = pkg.species("X1 X2 X3")
+    rxns = [
+        (y1 >> 2 * y1).k(30),
+        (2 * y1 >> y1).k(0.5),
+        (y2 + y1 >> 2 * y2).k(1),
+        (y2 >> None).k(10),
+        (y1 + y3 >> None).k(1),
+        (y3 >> 2 * y3).k(16.5),
+        (2 * y3 >> y3).k(0.5),
+    ]
+    return rxns, lambda n: {y1: n // 3, y2: n // 3, y3: n // 3}
+
+
+def _oregonator(pkg: ModuleType):
+    x1, x2, x3 = pkg.species("X1 X2 X3")
+    rxns = [
+        (x2 >> x1).k(0.0871),
+        (x2 + x1 >> None).k(1000),
+        (x1 >> 2 * x1 + x3).k(520),
+        (2 * x1 >> None).k(40),
+        (x3 >> x2).k(443.324),
+        (x3 >> None).k(2.676),
+    ]
+    return rxns, lambda n: {x1: int(0.0029 * n), x2: int(0.5358 * n), x3: int(0.0034 * n)}
+
+
+def _brusselator(pkg: ModuleType):
+    a, b, x, y = pkg.species("A B X Y")
+    rxns = [(a >> a + x).k(1), (2 * x + y >> 3 * x).k(1), (b + x >> b + y).k(1), (x >> None).k(1)]
+    return rxns, lambda n: {a: n, b: 3 * n, x: n, y: n}
+
+
+SPECS: list[CRNSpec] = [
+    CRNSpec("Dimerization", _dimerization, end_time=0.5, trajectory_end_time=2.0),
+    CRNSpec("Lotka Volterra", _lotka_volterra, end_time=1.0, trajectory_end_time=20.0),
+    CRNSpec("Rössler-Willamowski", _rossler, end_time=1.0, trajectory_end_time=8.0),
+    CRNSpec("Oregonator", _oregonator, end_time=1.0, trajectory_end_time=5.0),
+    CRNSpec("Order-3 Brusselator", _brusselator, end_time=40.0, trajectory_end_time=20.0),
+]
+
+SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
+
+BACKENDS = ("leap", "batss", "rebop")
+
+
+# --- simulators ---------------------------------------------------------------------------------
+
+
+def leap_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
+    import leap
+
+    rxns, inits = spec.build(leap)
+    return leap.Simulation(inits(n), rxns, seed=seed, volume=n, **kwargs)
+
+
+def batss_simulation(spec: CRNSpec, n: int, seed: int = 1):
+    import batss
+
+    rxns, inits = spec.build(batss)
+    return batss.Simulation(inits(n), rxns, simulator_method="crn", continuous_time=True, seed=seed, volume=n)
+
+
+def rebop_model(spec: CRNSpec, n: int):
+    """rebop Gillespie object and initial condition, with rates scaled exactly as in batss's benchmark."""
+    import leap
+    import rebop
+
+    rxns, inits = spec.build(leap)
+    model = rebop.Gillespie()
+    names: set[str] = set()
+    for rxn in leap.replace_reversible_rxns(rxns):
+        reactants = [s.name for s in rxn.reactants.species]
+        products = [s.name for s in rxn.products.species]
+        names.update(reactants)
+        names.update(products)
+        model.add_reaction(rxn.rate_constant / n ** (len(reactants) - 1), reactants, products)
+    init = {s.name: c for s, c in inits(n).items()}
+    for name in names:
+        init.setdefault(name, 0)
+    return model, init
+
+
+def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> tuple[Callable[[], None], Callable[[], None], Callable[[], dict]]:
+    """Return (run, rewind, stats): run simulates [0, end_time]; rewind restores time 0."""
+    end = spec.end_time
+    if backend in ("leap", "leap-gillespie"):
+        method = "gillespie" if backend == "leap-gillespie" else "leap"
+        sim = leap_simulation(spec, n, seed, simulator_method=method, **kwargs)
+
+        def run() -> None:
+            sim.run(end, end, stopping_interval=end, timer=False)
+
+        def rewind() -> None:
+            sim.reset()
+            sim.simulator.reset_stats()
+
+        return run, rewind, lambda: dict(sim.stats)
+    if backend == "batss":
+        sim = batss_simulation(spec, n, seed)
+
+        def run() -> None:
+            sim.run(end, end, stopping_interval=end, timer=False)
+
+        def rewind() -> None:
+            sim.reset()
+
+        return run, rewind, lambda: {}
+    if backend == "rebop":
+        model, init = rebop_model(spec, n)
+
+        def run() -> None:
+            model.run(init, end, 1, rng=seed)
+
+        return run, lambda: None, lambda: {}
+    raise ValueError(f"unknown backend {backend!r}")
+
+
+# --- measurement ----------------------------------------------------------------------------------
+
+
+def runtime_path(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> Path:
+    return data_dir / f"{spec.name}_runtime_{backend}_t{spec.end_time}.json"
+
+
+def stats_path(spec: CRNSpec, data_dir: Path = DATA_DIR) -> Path:
+    return data_dir / f"{spec.name}_stats_leap_t{spec.end_time}.json"
+
+
+def load_runtimes(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> dict[int, float]:
+    path = runtime_path(spec, backend, data_dir)
+    if not path.exists():
+        return {}
+    return {int(n): float(t) for n, t in json.loads(path.read_text())}
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, indent=1)
+    tmp = path.with_name(path.name + ".tmp")
+    # Retry: Dropbox or antivirus can briefly lock a file just written (os error 32 on Windows).
+    for attempt in range(5):
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except OSError:
+            time.sleep(0.2 * (attempt + 1))
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def measure(
+    spec: CRNSpec,
+    backend: str,
+    n: int,
+    seed: int = 1,
+    min_total_seconds: float = 1.0,
+    max_repeats: int = 5,
+) -> tuple[float, dict]:
+    """Median wall-clock seconds of runs from 0 to ``spec.end_time`` (fast runs are repeated until
+    ``min_total_seconds`` have elapsed, at most ``max_repeats`` times), and the last run's leap stats."""
+    run, rewind, stats = make_runner(backend, spec, n, seed)
+    times: list[float] = []
+    while True:
+        rewind()
+        t0 = time.perf_counter()
+        run()
+        times.append(time.perf_counter() - t0)
+        if len(times) >= max_repeats or sum(times) >= min_total_seconds:
+            break
+    return statistics.median(times), stats()
+
+
+def warm_up(backend: str) -> None:
+    """Run each backend once on a tiny CRN so first-call costs are not charged to a measurement."""
+    spec = SPECS[0]
+    run, rewind, _ = make_runner(backend, spec, 1000)
+    run()
+    rewind()
+
+
+def benchmark(
+    specs: Iterable[CRNSpec],
+    backends: Iterable[str],
+    pop_sizes: Iterable[int],
+    max_seconds: float = 30.0,
+    data_dir: Path = DATA_DIR,
+    seed: int = 1,
+    log: Callable[[str], None] = print,
+) -> None:
+    """Measure every (CRN, backend, n), caching to JSON as it goes. Once a backend's run time for a
+    CRN exceeds ``max_seconds``, larger ``n`` are skipped for that pair (run time grows with n), and a
+    run predicted (by near-linear extrapolation from the previous size) to take more than
+    ``4 * max_seconds`` is skipped without running it."""
+    pop_sizes = sorted(pop_sizes)
+    backends = list(backends)
+    for backend in backends:
+        warm_up(backend)
+    for spec in specs:
+        for backend in backends:
+            data = load_runtimes(spec, backend, data_dir)
+            all_stats: dict[str, dict] = {}
+            if backend == "leap" and stats_path(spec, data_dir).exists():
+                all_stats = json.loads(stats_path(spec, data_dir).read_text())
+            previous: tuple[int, float] | None = None
+            for n in pop_sizes:
+                if previous is not None:
+                    predicted = previous[1] * (n / previous[0]) ** 0.9
+                    if predicted > 4 * max_seconds:
+                        log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):.1f} predicted {predicted:.0f}s; skipping")
+                        break
+                seconds, stats = measure(spec, backend, n, seed)
+                previous = (n, seconds)
+                data[n] = seconds
+                _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data.items())])
+                if backend == "leap":
+                    all_stats[str(n)] = stats
+                    _write_json(stats_path(spec, data_dir), all_stats)
+                extra = ""
+                if stats.get("batches"):
+                    extra = f"  ({stats['reactions'] / stats['batches']:.1f} reactions/batch)"
+                log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):<4.1f} {seconds:10.4g} s{extra}")
+                if seconds > max_seconds:
+                    log(f"{spec.name:22s} {backend:7s} exceeded {max_seconds}s; skipping larger n")
+                    break
+
+
+# --- plotting -------------------------------------------------------------------------------------
+
+STYLE = {
+    "leap": dict(marker="o", color="#1b7837"),
+    "batss": dict(marker="s", color="#2166ac"),
+    "rebop": dict(marker="^", color="#b2182b"),
+    "leap-gillespie": dict(marker="v", color="#888888"),
+}
+
+
+def plot_runtimes(spec: CRNSpec, ax=None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR):
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(5, 4))
+    for backend in backends:
+        data = load_runtimes(spec, backend, data_dir)
+        if not data:
+            continue
+        ns = sorted(data)
+        ax.loglog(ns, [data[n] for n in ns], label=backend, **STYLE.get(backend, {}))
+    ax.set_xlabel("initial molecular count n")
+    ax.set_ylabel("run time (s)")
+    ax.set_title(f"{spec.name} (t = {spec.end_time})")
+    ax.grid(True, which="major", alpha=0.3)
+    ax.legend(loc="upper left")
+    return ax
+
+
+def plot_all_runtimes(path: Path | None = None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR):
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(2, 3, figsize=(15, 9))
+    for ax, spec in zip(axes.flat, SPECS):
+        plot_runtimes(spec, ax, backends, data_dir)
+    axes.flat[-1].axis("off")
+    fig.tight_layout()
+    if path is not None:
+        fig.savefig(path, bbox_inches="tight", dpi=120)
+    return fig
+
+
+def speedup_table(data_dir: Path = DATA_DIR):
+    """DataFrame of run times and leap's speedup over batss and rebop, per CRN and n."""
+    import pandas as pd
+
+    rows = []
+    for spec in SPECS:
+        runtimes = {b: load_runtimes(spec, b, data_dir) for b in BACKENDS}
+        for n in sorted(set().union(*[set(d) for d in runtimes.values()])):
+            row: dict[str, Any] = {"CRN": spec.name, "n": n}
+            for b in BACKENDS:
+                row[f"{b} (s)"] = runtimes[b].get(n, float("nan"))
+            row["leap vs batss"] = row["batss (s)"] / row["leap (s)"]
+            row["leap vs rebop"] = row["rebop (s)"] / row["leap (s)"]
+            rows.append(row)
+    return pd.DataFrame(rows)
