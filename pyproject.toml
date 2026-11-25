@@ -37,8 +37,6 @@ features = ["pyo3/extension-module"]
 python-source = "python"
 module-name = "leap.leap_rust"
 include = ["leap/**/*.py", "leap/**/*.pyi", "leap/py.typed"]
-# Ignore CONDA_PREFIX so maturin develop targets the interpreter it is run with.
-ignore-conda-prefix = true
 
 [tool.ruff]
 line-length = 120
