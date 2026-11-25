@@ -42,13 +42,14 @@ The measurements are made by `python benchmark/run_benchmarks.py`, which caches 
 this notebook only reads that cache. A (CRN, simulator) series stops when a run exceeds 30 seconds or is
 predicted to exceed 2 minutes.
 
-Two caveats for small $n$ (below about $10^4$): each point is a single trajectory (seed 1, as in batss's
-benchmark), and the three simulators consume random numbers differently, so they follow different
-trajectories whose costs can differ a lot (e.g. whether a species dies out early); and rebop's `run`
-spends about half a millisecond building its xarray output regardless of $n$, which is the flat floor of
-its curves. The large-$n$ behavior is what matters: there leap's run time grows like $\sqrt{n}$, rebop's
-like $n$, and batss's like $\sqrt{n}$ times a CRN-dependent slowdown from passive reactions (it tracks rebop
-on the Oregonator and the Brusselator).
+rebop is timed at its simulation core (the call its public `run` makes, with the same seed and hence the
+same trajectory), excluding the xarray `Dataset` that `run` then builds, which costs almost a millisecond
+per call regardless of $n$; leap's and batss's timed regions likewise only record a numpy array. Each
+point is a single trajectory (seed 1, as in batss's benchmark), and the three simulators consume random
+numbers differently, so at small $n$ (below about $10^4$) they follow different trajectories whose costs
+can differ a lot (e.g. whether a species dies out early). The large-$n$ behavior is what matters: there
+leap's run time grows like $\sqrt{n}$, rebop's like $n$, and batss's like $\sqrt{n}$ times a CRN-dependent
+slowdown from passive reactions (it tracks rebop on the Oregonator and the Brusselator).
 """)
 
 code(r"""

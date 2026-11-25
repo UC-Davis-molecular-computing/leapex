@@ -266,33 +266,41 @@ def benchmark(
     seed: int = 1,
     log: Callable[[str], None] = print,
 ) -> None:
-    """Measure every (CRN, backend, n), caching to JSON as it goes. Once a backend's run time for a
-    CRN exceeds ``max_seconds``, larger ``n`` are skipped for that pair (run time grows with n), and a
-    run predicted (by near-linear extrapolation from the previous size) to take more than
-    ``4 * max_seconds`` is skipped without running it."""
+    """Measure every (CRN, backend, n), caching to JSON as it goes.
+
+    For each CRN the backends are measured interleaved: all backends at one ``n``, then all at the next.
+    A laptop's speed drifts by tens of percent with its thermal and power state, so this keeps the
+    simulators being compared at each ``n`` under the same conditions. Once a backend's run time exceeds
+    ``max_seconds`` it is skipped for larger ``n`` (run time grows with n), and a run predicted (by
+    near-linear extrapolation from the previous size) to take more than ``4 * max_seconds`` is skipped
+    without running it. Sizes in the requested range that a backend did not measure are removed from its
+    cache, so plots never mix measurements from different runs."""
     pop_sizes = sorted(pop_sizes)
     backends = list(backends)
     for backend in backends:
         warm_up(backend)
     for spec in specs:
-        for backend in backends:
-            data = load_runtimes(spec, backend, data_dir)
-            all_stats: dict[str, dict] = {}
-            if backend == "leap" and stats_path(spec, data_dir).exists():
-                all_stats = json.loads(stats_path(spec, data_dir).read_text())
-            previous: tuple[int, float] | None = None
-            skipped: list[int] = []
-            for i, n in enumerate(pop_sizes):
-                if previous is not None:
-                    predicted = previous[1] * (n / previous[0]) ** 0.9
+        data = {b: load_runtimes(spec, b, data_dir) for b in backends}
+        all_stats: dict[str, dict] = {}
+        if "leap" in backends and stats_path(spec, data_dir).exists():
+            all_stats = json.loads(stats_path(spec, data_dir).read_text())
+        previous: dict[str, tuple[int, float]] = {}
+        stopped: dict[str, list[int]] = {}  # backend -> sizes it will not measure in this run
+        for i, n in enumerate(pop_sizes):
+            for backend in backends:
+                if backend in stopped:
+                    continue
+                if backend in previous:
+                    n0, t0 = previous[backend]
+                    predicted = t0 * (n / n0) ** 0.9
                     if predicted > 4 * max_seconds:
                         log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):.1f} predicted {predicted:.0f}s; skipping")
-                        skipped = pop_sizes[i:]
-                        break
+                        stopped[backend] = pop_sizes[i:]
+                        continue
                 seconds, stats = measure(spec, backend, n, seed)
-                previous = (n, seconds)
-                data[n] = seconds
-                _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data.items())])
+                previous[backend] = (n, seconds)
+                data[backend][n] = seconds
+                _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
                 if backend == "leap":
                     all_stats[str(n)] = stats
                     _write_json(stats_path(spec, data_dir), all_stats)
@@ -302,17 +310,15 @@ def benchmark(
                 log(f"{spec.name:22s} {backend:7s} n=10^{math.log10(n):<4.1f} {seconds:10.4g} s{extra}")
                 if seconds > max_seconds:
                     log(f"{spec.name:22s} {backend:7s} exceeded {max_seconds}s; skipping larger n")
-                    skipped = pop_sizes[i + 1 :]
-                    break
-            # Sizes in the requested range that this run did not measure must not keep values cached
-            # by an earlier run (different code, load or settings), or plots would mix the two.
-            if skipped:
-                for m in skipped:
-                    data.pop(m, None)
-                    all_stats.pop(str(m), None)
-                _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data.items())])
+                    stopped[backend] = pop_sizes[i + 1 :]
+        for backend, skipped in stopped.items():
+            for m in skipped:
+                data[backend].pop(m, None)
                 if backend == "leap":
-                    _write_json(stats_path(spec, data_dir), all_stats)
+                    all_stats.pop(str(m), None)
+            _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
+            if backend == "leap":
+                _write_json(stats_path(spec, data_dir), all_stats)
 
 
 # --- plotting -------------------------------------------------------------------------------------
