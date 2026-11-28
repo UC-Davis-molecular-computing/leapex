@@ -31,7 +31,7 @@ $10^{12}$ molecules, compared with batss and with rebop (a fast Rust implementat
 direct method, timed at its simulation core). At each $n$ the three simulators are measured back to
 back; each series stops once a run exceeds 30 seconds.
 
-![run time vs n](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/runtimes.png)
+![run time vs n](benchmark/data/runtimes.png)
 
 At the largest $n$ where all three were measured:
 
