@@ -1,6 +1,6 @@
-# The leap algorithm
+# The leapex algorithm
 
-This document explains *leap*, the algorithm implemented by the [`leapex`](README.md) package, first informally and then precisely. It
+This document explains *leapex*, the algorithm implemented by the [`leapex`](README.md) package, first informally and then precisely. It
 argues that the algorithm is **exact** (it samples from precisely the same distribution as Gillespie's
 stochastic simulation algorithm), compares it with related exact algorithms, and records the numerical
 and engineering decisions made in the implementation. It is the reference for the Rust core in
@@ -12,9 +12,9 @@ rejection-based SSA ([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.489
 how far you get before the first problem, then handle the problem individually" strategy of batching
 simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/abs/2005.03584)) and for
 CRNs ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079), implemented in
-[`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leap with each of them.
+[`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leapex with each of them.
 
-Unlike `batss`, `leap` never transforms the CRN: there are no filler species, no uniformization of
+Unlike `batss`, `leapex` never transforms the CRN: there are no filler species, no uniformization of
 reaction orders, no passive reactions, no collision sampling, and no hypoexponential distributions.
 Every reaction it counts is a reaction of the original CRN.
 
@@ -32,7 +32,7 @@ changes every propensity very little. Over the next $L$ reactions, whichever the
 count stays within a range that can be computed in advance (a *box*), so each reaction $r$'s propensity
 stays between a lower bound $l_r$ and an upper bound $u_r$ (§2). If the propensities stayed exactly
 constant, the next $L$ reactions would be independent draws, and a single multinomial sample would say
-how many times each reaction occurred among them. The bounds let leap do almost that, and exactly.
+how many times each reaction occurred among them. The bounds let leapex do almost that, and exactly.
 
 **Guaranteed and exceptional rings.** Imagine a single clock that rings at random times at rate
 $U = \sum_r u_r$, fast enough for every reaction to run at its largest possible propensity. Each ring is
@@ -50,12 +50,12 @@ This simulates the CRN exactly: at every moment, reaction $r$ fires at rate $U$ 
 that a ring fires it, $U \cdot a_r(x)/U = a_r(x)$, which is its propensity (§3).
 
 **Batches.** Whether a ring is guaranteed or exceptional, and which reaction a guaranteed ring fires, are
-random choices whose odds do not depend on the configuration. So leap never simulates the guaranteed
+random choices whose odds do not depend on the configuration. So leapex never simulates the guaranteed
 rings one at a time. The number $G$ of guaranteed rings before the first exceptional one is a single
 geometric sample. How many of them fire each reaction is a single multinomial sample, and their order
 does not matter, because applying a reaction just adds its change vector to the counts. And since the
 rings form a Poisson process, the time of the last ring is a single gamma (Erlang) sample. Only the
-exceptional ring needs the actual configuration; leap resolves it individually, and the batch ends
+exceptional ring needs the actual configuration; leapex resolves it individually, and the batch ends
 there. A **batch** is therefore: up to $L$ guaranteed reactions applied all at once, followed by at most
 one exceptional ring, at the cost of a few random variates.
 
@@ -67,7 +67,7 @@ guaranteed with probability 0.99 and exceptional with probability $\delta = 0.01
 number $G$ of guaranteed rings before the first exceptional one. If $G \ge 101$, the batch consists of 101
 guaranteed reactions, and $x_A$ decreases by 101 in one step. Otherwise $x_A$ decreases by $G$ and the
 batch ends with the exceptional ring, at which the true propensity is $10000 - G$: the ring is a reaction
-with probability $(a - l)/(u - l) = (100 - G)/100$, and otherwise a dummy, after which leap takes one
+with probability $(a - l)/(u - l) = (100 - G)/100$, and otherwise a dummy, after which leapex takes one
 ordinary Gillespie step so that every batch makes progress. The elapsed time is one gamma variate. A batch
 contains about 64 reactions on average, each of which would have been a separate step of Gillespie's
 algorithm. With $10^6$ molecules, $L \approx 1000$ and a batch contains about 633 reactions: the number of
@@ -77,7 +77,7 @@ reactions per batch grows like the square root of the counts.
 which makes exceptional rings more frequent and ends batches sooner. The best compromise is about one
 expected exceptional ring per batch (§5). It makes $L$, and the number of reactions per batch, grow like
 $\sqrt N$, where $N$ is the scale of the counts that the propensities depend on. When a batch would
-contain only a few reactions, because some count that matters is small, leap takes ordinary Gillespie
+contain only a few reactions, because some count that matters is small, leapex takes ordinary Gillespie
 steps instead. §5 explains how $L$ is chosen, which counts matter, and the exact rule for switching
 to Gillespie steps ("Gillespie steps where batches would be short").
 
@@ -114,7 +114,7 @@ must give $V$).
 A reaction with $\nu_r = 0$ (such as $A \to A$ or $A + B \to A + B$) is a self-loop of the Markov chain:
 it can occur but never changes the configuration, so dropping it does not change the law of the
 configuration process, while keeping it would add to $U$ and $D$ below and shorten batches. The same holds
-for a reaction with rate constant 0 (it never occurs, but would widen the box below). leap drops both
+for a reaction with rate constant 0 (it never occurs, but would widen the box below). leapex drops both
 kinds. Accordingly a configuration is *silent* when no reaction that changes it can occur.
 
 It is convenient to write each propensity as a product of $o_r$ *linear factors*: one factor
@@ -128,7 +128,7 @@ the bounds of §2 cheap.
 
 ## 2. Propensity bounds over a batch
 
-Before a batch, leap computes a box that the configuration cannot leave while the batch needs bounds,
+Before a batch, leapex computes a box that the configuration cannot leave while the batch needs bounds,
 and bounds every propensity over that box. The batch then uses only the bounds, except at its one
 exceptional ring.
 
@@ -325,15 +325,15 @@ A batch costs several times as much as one Gillespie direct-method step (bounds,
 and a multinomial variate, plus usually an exceptional ring), so when even the best batch yields only a
 few reactions (typically because a species with a large share of the total propensity has a small count,
 as $X_1$ in the troughs of the Oregonator) Gillespie steps are cheaper per reaction. Before each batch,
-leap computes $\mathrm{E}[K] = (1-(1-\delta)^L)/\delta$ from the bounds already in hand, without sampling.
-If it is below a threshold $\theta$ (`direct_threshold`, default 5, measured on the benchmark CRNs), leap
+leapex computes $\mathrm{E}[K] = (1-(1-\delta)^L)/\delta$ from the bounds already in hand, without sampling.
+If it is below a threshold $\theta$ (`direct_threshold`, default 5, measured on the benchmark CRNs), leapex
 takes a block of 32 Gillespie steps instead, then evaluates the bounds again (which also keeps adapting
 the suggested $L$). It returns to batches when $\mathrm{E}[K]$ exceeds $1.25 \theta$; the gap between the
-two thresholds (*hysteresis*) keeps leap from switching back and forth when $\mathrm{E}[K]$ hovers near
+two thresholds (*hysteresis*) keeps leapex from switching back and forth when $\mathrm{E}[K]$ hovers near
 $\theta$. For long batches the exact evaluation is skipped: since $\mathrm{E}[K] \ge L(1-e^{-y})/y$ and
 $y \le 3c$ after the controller, $L \ge 3c\theta/(1-e^{-3c})$ already guarantees
 $\mathrm{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
-and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leap runs
+and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leapex runs
 the batch algorithm alone.
 
 ## 6. Numerics: why no extended precision is needed
@@ -372,7 +372,7 @@ of ratios close to 1 that are then multiplied by about $n$. At $n \approx 2^{40}
 propensities are constant, so nothing limits $L$) this is an error of about $10^{-4}$ per variate; at
 $n = 2^{50}$ we measured 6.7% too many zeros. In addition its BTPE region 3 truncates left-tail candidates
 in $(-1, 0)$ to 0 instead of rejecting them (the reference algorithm takes the floor), which roughly
-doubles $\Pr[X=0]$ just above $np = 10$ (measured: $z = +61$ over $10^8$ draws). leap therefore uses a
+doubles $\Pr[X=0]$ just above $np = 10$ (measured: $z = +61$ over $10^8$ draws). leapex therefore uses a
 copy of that sampler ([`src/binomial.rs`](src/binomial.rs)) with plain-`f64` fixes:
 $(1-p)^n = \exp(n \cdot \mathrm{ln1p}(-p))$, and $\ln(f_1/x_1)$, $\ln(z/w)$ computed as
 $\mathrm{ln1p}$ of exact integer differences over $x_1$, $w$; plus the floor in region 3 and a
@@ -399,13 +399,13 @@ species that matter stay $\ge N$. Then $\kappa = \Theta(1/N)$, $L = \Theta(\sqrt
 $O(1)$ and simulates $\Theta(\sqrt N)$ reactions in expectation, so simulating $\ell$ reactions costs
 $O(1 + \ell/\sqrt N)$ expected time. For example, $t$ units of time of a CRN with $\Theta(n)$
 total propensity cost $O(t\sqrt n)$ rather than Gillespie's $O(t n)$. When some relevant count is
-small, $L$ shrinks automatically, and once batches would be shorter than about 5 reactions leap switches
+small, $L$ shrinks automatically, and once batches would be shorter than about 5 reactions leapex switches
 to Gillespie steps (§5), so it is never much slower than the direct method. §8 compares this with the
 complexity of related algorithms.
 
 ## 8. Related exact algorithms
 
-leap belongs to a family of *exact* simulation algorithms. Like Gillespie's direct method
+leapex belongs to a family of *exact* simulation algorithms. Like Gillespie's direct method
 ([Gillespie 1977](https://doi.org/10.1021/j100540a008)), each of them samples trajectories from
 precisely the distribution of the CRN's continuous-time Markov chain (the solution of its chemical master
 equation), up to floating-point rounding. That sets them apart from
@@ -418,7 +418,7 @@ basic forms these methods can even drive counts negative. The exact algorithms b
 intuition, that propensities change little over a short stretch of a simulation, but instead of ignoring
 the change they bound it and correct for it exactly, by rejection or by thinning.
 
-| | Gillespie direct method | RSSA | ER-leap | batss | leap |
+| | Gillespie direct method | RSSA | ER-leap | batss | leapex |
 |---|---|---|---|---|---|
 | reactions per step | 1 | 1 | exactly $L$ | random, about $\sqrt n$ | random, about $\sqrt N$ |
 | sampled together | (nothing) | (nothing) | $L$ reactions proposed from upper bounds, accepted or rejected as a whole | a collision-free run of a transformed CRN | the guaranteed rings |
@@ -442,13 +442,13 @@ $\mathrm{Erlang}(j, U)$. The bounds are recomputed only when a count leaves its 
 saves work in large networks, where updating propensities after every reaction dominates the cost of the
 direct method. The paper also extends the method to reactions with delays.
 
-leap's clock is exactly RSSA's stream of proposals (rate $U$, reaction $r$ proposed with probability
+leapex's clock is exactly RSSA's stream of proposals (rate $U$, reaction $r$ proposed with probability
 $u_r/U$). A guaranteed ring is a proposal accepted by RSSA's cheap test, an exceptional ring is one that
-needs $a_r(x)$, and a dummy is a rejection; leap's two-stage resolution of an exceptional ring (§4) is
+needs $a_r(x)$, and a dummy is a rejection; leapex's two-stage resolution of an exceptional ring (§4) is
 RSSA's acceptance test, restricted to proposals that failed the cheap test. The difference is what is
 done with this structure. RSSA examines proposals one at a time and checks after every reaction whether
 the configuration has left the fluctuation interval, so its cost remains proportional to the number of
-reactions. leap replaces the fluctuation interval by the box of configurations reachable within the
+reactions. leapex replaces the fluctuation interval by the box of configurations reachable within the
 batch (§2), which the configuration cannot leave while the batch needs bounds. Then the outcomes of the
 cheap test do not depend on the configuration at all, and a whole run of accepted proposals can be
 sampled at once.
@@ -456,8 +456,8 @@ sampled at once.
 ### ER-leap
 
 ER-leap, for "exact R-leap" ([Mjolsness, Orendorff, Chatelain & Koumoutsakos 2009](https://doi.org/10.1063/1.3078490);
-[free version](https://pmc.ncbi.nlm.nih.gov/articles/PMC2852436/)), is leap's closest relative. Each
-step executes exactly $L$ reactions, and its bounds are essentially leap's: each count after $l$ of the
+[free version](https://pmc.ncbi.nlm.nih.gov/articles/PMC2852436/)), is leapex's closest relative. Each
+step executes exactly $L$ reactions, and its bounds are essentially leapex's: each count after $l$ of the
 $L$ reactions is bounded by $x_s + l \min_r \nu_{r,s}$ and $x_s + l \max_r \nu_{r,s}$, which is the box of
 §2. In our notation, a step proposes the counts $S$ of its $L$ reactions from
 $\mathrm{Multinomial}(L, u/U)$ and their total duration $\tau$ from $\mathrm{Erlang}(L, B)$, and accepts
@@ -470,28 +470,28 @@ the whole proposal at once with probability
 Otherwise it samples an order of the $L$ reactions and their individual waiting times, replays them with
 exact propensities, and then either accepts the proposal or rejects it and starts over with a new one.
 $L$ is adjusted by $\pm 1$ at a time to keep the early-acceptance probability near $1 - 1/L$, which
-balances the constant cost of a proposal against the $O(L)$ cost of a replay. Compared with leap:
+balances the constant cost of a proposal against the $O(L)$ cost of a replay. Compared with leapex:
 
 * **A failed cheap test.** In ER-leap it costs a replay of all $L$ reactions and may discard the whole
-  proposal; in leap it costs one propensity evaluation (plus at most one Gillespie step) and merely ends
+  proposal; in leapex it costs one propensity evaluation (plus at most one Gillespie step) and merely ends
   the batch, so no work is ever discarded. This changes the asymptotics. ER-leap's early-rejection
   probability $1 - \underline{P}$ is about $2L\delta$, which grows like $L^2/N$ (each of the $L$ proposed
   reactions sees a box whose width is proportional to $L$), and keeping it near $1/L$ limits $L$ to about
   $N^{1/3}$ and the work per reaction to about $N^{-1/3}$. The paper measured CPU times growing like
   $n^{0.65}$ and $n^{0.58}$ on its two scaling benchmarks (a Galton–Watson process and a dimerization),
-  against $n^{0.99}$ and $n^{0.86}$ for SSA. leap expects about one exceptional ring per batch, at no
+  against $n^{0.99}$ and $n^{0.86}$ for SSA. leapex expects about one exceptional ring per batch, at no
   extra cost, so $L \approx \sqrt N$ and the work per reaction is about $N^{-1/2}$.
-* **Batch length.** An ER-leap step contains exactly $L$ reactions; a leap batch contains a random number
+* **Batch length.** An ER-leap step contains exactly $L$ reactions; a leapex batch contains a random number
   between 1 and $L$ (unless it reaches $t_{\mathrm{end}}$), because it stops at its first exceptional
   ring.
 * **Time.** ER-leap proposes durations from an Erlang distribution with the *lower* total rate $B$ and
-  corrects for that with the factor $e^{-\tau D}$ in its acceptance probability. In leap the elapsed time
+  corrects for that with the factor $e^{-\tau D}$ in its acceptance probability. In leapex the elapsed time
   is simply the time of the last ring of a clock with the *upper* total rate $U$; the dummy rings absorb
   the slack, so no correction is needed.
 * **Stopping at a prescribed time.** The order of the reactions in an ER-leap step is not sampled when
   the step is accepted early, so the configuration at a time inside a step is not available. The paper
   notes that observing at fixed times through such steps creates "a small but nonzero bias", which it
-  reduces by switching to single SSA steps shortly before each observation time. leap stops exactly at
+  reduces by switching to single SSA steps shortly before each observation time. leapex stops exactly at
   $t_{\mathrm{end}}$ by the binomial step of §4.
 
 ### batss
@@ -513,29 +513,29 @@ exponentials with different rates (a hypoexponential distribution). The paper sh
 exactly; the implementation uses a close gamma approximation, which affects only the timestamps, and
 those negligibly.
 
-batss and leap have the same overall shape. Each batch is a run of about $\sqrt n$ reactions whose order
+batss and leapex have the same overall shape. Each batch is a run of about $\sqrt n$ reactions whose order
 does not matter, sampled with a few random variates, and it ends with the first event that needs the
-actual configuration (a collision in batss, an exceptional ring in leap), which is then handled
+actual configuration (a collision in batss, an exceptional ring in leapex), which is then handled
 individually. They differ in *why* the order does not matter: in batss the reactions of a run involve
-disjoint sets of molecules, while in leap they are guaranteed reactions, whose probabilities are the same
+disjoint sets of molecules, while in leapex they are guaranteed reactions, whose probabilities are the same
 in every configuration the batch can reach. Consequences:
 
 * **Passive reactions.** batss spends part of every batch on passive reactions, which do not change the
   original CRN's configuration. When the fraction of active reactions is small, as on the Oregonator
   (whose rate constants span four orders of magnitude) and on order-3 CRNs such as the Brusselator (where
   most possible triples of reactant species match no reaction), batss is no faster than Gillespie's
-  algorithm. leap simulates only reactions of the original CRN.
+  algorithm. leapex simulates only reactions of the original CRN.
 * **What limits the batch length.** A batss run ends when a molecule is reused, which depends on the
-  total count $n$, including the added $K$ molecules. A leap batch ends when the propensities have become
+  total count $n$, including the added $K$ molecules. A leapex batch ends when the propensities have become
   too uncertain, which depends on the counts of the species whose changes affect propensities. Catalysts
   cost nothing however few they are (§2), but a frequently used reactant with a small count forces short
-  batches, and then leap falls back to Gillespie steps (§5).
+  batches, and then leapex falls back to Gillespie steps (§5).
 * **Work per batch.** batss: $\Theta(q^o)$ hypergeometric draws, plus the binary search for the run
-  length and the duration. leap: $O(m)$ for $m$ reactions (the bounds, one multinomial over the
+  length and the duration. leapex: $O(m)$ for $m$ reactions (the bounds, one multinomial over the
   reactions, and a few scalar variates).
 * **Numerics.** batss's binary search compares a uniform variate with the cumulative distribution of
   the run length, a tiny difference of huge, nearly equal quantities, which it evaluates in quad
-  precision (`f128`). leap needs no extended precision (§6).
+  precision (`f128`). leapex needs no extended precision (§6).
 
 ## 9. Possible extensions (exact, not implemented)
 
@@ -604,7 +604,7 @@ few-copy species that change rarely (genes, promoters, enzymes).
 | ring | an event of the Poisson clock of rate $U$: an opportunity for a reaction |
 | guaranteed ring | a ring that fires reaction $r$ (probability $l_r/U$) whatever the configuration in the box |
 | exceptional ring | a ring (probability $\delta$) whose outcome depends on the current configuration; it ends the batch |
-| dummy | an exceptional ring that fires no reaction; leap follows it with one Gillespie step |
+| dummy | an exceptional ring that fires no reaction; leapex follows it with one Gillespie step |
 | $G$ | number of guaranteed rings before the first exceptional one, $\mathrm{Geometric}(\delta)$ |
 | $k$ | number of rings in a batch, $\min(G+1, L)$ |
 | $T$ | time from the start of a batch to its last ring, $\mathrm{Gamma}(k, U)$ |
@@ -614,7 +614,7 @@ few-copy species that change rarely (genes, promoters, enzymes).
 | $y$ | $L\delta$, the expected number of exceptional rings among $L$ rings |
 | $c$ | the target for $y$ (`target_exceptions`, default 1) |
 | $\kappa$, $N$ | $\delta \approx \kappa (L-1)$; $N$ is the scale of the counts that matter, and $\kappa = O(1/N)$ |
-| $\theta$ | `direct_threshold` (default 5): below this many expected reactions per batch, leap takes Gillespie steps |
+| $\theta$ | `direct_threshold` (default 5): below this many expected reactions per batch, leapex takes Gillespie steps |
 | $L_{\max}$ | $2^{40}$, the largest batch length |
 
 ## References

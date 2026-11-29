@@ -248,7 +248,7 @@ impl Crn {
             assert!(
                 (0..=(u64::MAX as i128)).contains(&new),
                 "count of species {s} would become {new} after applying reaction {r} {times} times; \
-                 this is a bug in leap"
+                 this is a bug in leapex"
             );
             x[s] = new as u64;
         }
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "bug in leap")]
+    #[should_panic(expected = "bug in leapex")]
     fn apply_panics_instead_of_wrapping() {
         let crn = Crn::new(1, &[(vec![0], vec![], 1.0)]).unwrap();
         let mut x = [2u64];

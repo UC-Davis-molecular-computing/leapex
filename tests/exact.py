@@ -1,10 +1,10 @@
-"""Exact reference distributions for testing, computed independently of leap's Rust core.
+"""Exact reference distributions for testing, computed independently of leapex's Rust core.
 
 The chemical master equation (CME) of a small CRN is solved by enumerating the reachable states
 (breadth-first, optionally truncated) and applying the matrix exponential of the generator.
 Propensities use the falling-factorial mass-action convention with rate constants divided by
 ``volume ** (order - 1)``, computed here from the :class:`leapex.crn.Reaction` objects directly
-(not via leap's own export), so that a bug in either would show up as a disagreement.
+(not via leapex's own export), so that a bug in either would show up as a disagreement.
 """
 
 from __future__ import annotations

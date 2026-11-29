@@ -41,7 +41,7 @@ from natsort import natsorted
 from tqdm.auto import tqdm
 
 from leapex.crn import CRN, Reaction, Specie
-from leapex.leapex_rust import LeapSimulator
+from leapex.leapex_rust import LeapexSimulator
 from leapex.snapshot import Snapshot, TimeUpdate
 
 ConvergenceDetector: TypeAlias = Callable[[dict[Specie, int]], bool]
@@ -49,7 +49,7 @@ ConvergenceDetector: TypeAlias = Callable[[dict[Specie, int]], bool]
 
 InitialCondition: TypeAlias = dict[Specie, int]
 
-SIMULATOR_METHODS = ("leap", "crn", "gillespie")
+SIMULATOR_METHODS = ("leapex", "crn", "gillespie")
 
 
 def _as_count(value: Any, specie: Any) -> int:
@@ -69,7 +69,7 @@ def _as_count(value: Any, specie: Any) -> int:
 
 @dataclass
 class Simulation:
-    """Class to simulate a chemical reaction network with the leap algorithm."""
+    """Class to simulate a chemical reaction network with the leapex algorithm."""
 
     state_list: list[Specie]
     """A sorted list of all species."""
@@ -77,8 +77,8 @@ class Simulation:
     state_dict: dict[Specie, int]
     """Maps species to their integer index, used in array representations of configurations."""
 
-    simulator: LeapSimulator
-    """The Rust simulator (:class:`leapex.leapex_rust.LeapSimulator`) that performs the simulation."""
+    simulator: LeapexSimulator
+    """The Rust simulator (:class:`leapex.leapex_rust.LeapexSimulator`) that performs the simulation."""
 
     configs: list[npt.NDArray[np.int64]]
     """A list of all configurations that have been recorded during the simulation, as integer arrays."""
@@ -121,7 +121,7 @@ class Simulation:
     """The optional integer seed used inside the Rust simulator."""
 
     simulator_method: str
-    """``'leap'`` (the batched algorithm) or ``'gillespie'`` (Gillespie's direct method, one reaction at a time)."""
+    """``'leapex'`` (the batched algorithm) or ``'gillespie'`` (Gillespie's direct method, one reaction at a time)."""
 
     def __init__(
         self,
@@ -132,7 +132,7 @@ class Simulation:
         volume: float | None = None,
         continuous_time: bool | None = None,
         time_units: str | None = None,
-        simulator_method: str = "leap",
+        simulator_method: str = "leapex",
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
@@ -161,7 +161,7 @@ class Simulation:
             time_units: An optional string given the units that time is in. Defaults to None.
                 This must be a valid string to pass as unit to pandas.to_timedelta.
 
-            simulator_method: ``'leap'`` (default; ``'crn'`` is accepted as a synonym for
+            simulator_method: ``'leapex'`` (default; ``'crn'`` is accepted as a synonym for
                 compatibility with batss) for the batched algorithm, or ``'gillespie'`` for
                 Gillespie's direct method, which simulates one reaction at a time and is mainly
                 useful as a reference.
@@ -178,7 +178,7 @@ class Simulation:
 
             direct_threshold: Tuning parameter (it never affects correctness): while the expected
                 number of reactions per batch is below this -- typically because some species with
-                a large share of the total propensity has a small count -- leap simulates with
+                a large share of the total propensity has a small count -- leapex simulates with
                 Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
                 disables this (batches only). Defaults to 5.
 
@@ -187,16 +187,16 @@ class Simulation:
         :data:`Simulation.stats`).
         """
         if continuous_time is False:
-            raise ValueError("leap simulates CRNs in continuous time only; continuous_time must be None or True")
+            raise ValueError("leapex simulates CRNs in continuous time only; continuous_time must be None or True")
         method = simulator_method.lower()
         if method not in SIMULATOR_METHODS:
             raise ValueError(f"simulator_method must be one of {SIMULATOR_METHODS}, got {simulator_method!r}")
-        self.simulator_method = "leap" if method == "crn" else method
+        self.simulator_method = "leapex" if method == "crn" else method
 
         rule_list = list(rule) if not isinstance(rule, (dict, str)) and not callable(rule) else None
         if rule_list is None or not all(isinstance(rxn, Reaction) for rxn in rule_list):
             raise TypeError(
-                "rule must be an iterable of Reaction objects (leap simulates CRNs; the population-protocol "
+                "rule must be an iterable of Reaction objects (leapex simulates CRNs; the population-protocol "
                 "rule formats of batss's old simulators are not supported)"
             )
         if len(rule_list) == 0:
@@ -255,7 +255,7 @@ class Simulation:
             time: The time at which the simulator starts.
         """
         reactions = self._crn.exportable_reactions(self.volume)
-        self.simulator = LeapSimulator(
+        self.simulator = LeapexSimulator(
             [int(c) for c in config],
             reactions,
             seed=self.seed,
@@ -440,7 +440,7 @@ class Simulation:
         """
         A string showing the reactions of the CRN, one per line, as written by the user.
 
-        ``print(sim.reactions)`` is a quick way to confirm that leap parsed them as intended.
+        ``print(sim.reactions)`` is a quick way to confirm that leapex parsed them as intended.
         """
         return "\n".join(str(reaction) for reaction in self._crn.reactions)
 

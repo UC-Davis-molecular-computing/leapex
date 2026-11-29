@@ -1,6 +1,6 @@
 # leapex
 
-`leapex` is a Python package implementing *leap*, a very fast simulation algorithm for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
+`leapex` is a Python package implementing *leapex*, a very fast simulation algorithm for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
 
 `leapex` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
 from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
@@ -43,7 +43,7 @@ At the largest $n$ where all three were measured:
 | Oregonator | $10^{8}$ | 2.5 s | 94 s | 103 s | 37× | 41× |
 | Brusselator | $10^{7}$ | 0.95 s | 90 s | 76 s | 94× | 80× |
 
-leap's run time grows like $\sqrt{n}$ on every CRN, because each batch costs about the same and
+leapex's run time grows like $\sqrt{n}$ on every CRN, because each batch costs about the same and
 contains $\Theta(\sqrt{n})$ reactions. In particular it has no trouble with the two CRNs on which
 batss is no faster than Gillespie (the Oregonator, with its disparate rate constants, and the order-3
 Brusselator), since it never simulates passive reactions. At small $n$ (up to about $10^3$, or $10^4$
@@ -114,8 +114,8 @@ code written for batss typically runs unchanged with `from leapex import ...`.
 * With a seed, a run is exactly reproducible.
 * `sim.run(t)` always advances exactly `t` time units, even if the configuration becomes silent
   (it then stays as it is); `sim.run()` stops at the time of the last reaction.
-* There are no passive reactions, so there is no `active_fractions`; `sim.stats` reports leap's own
-  counters instead. `simulator_method` may be `'leap'` (default; `'crn'` is a synonym) or
+* There are no passive reactions, so there is no `active_fractions`; `sim.stats` reports leapex's own
+  counters instead. `simulator_method` may be `'leapex'` (default; `'crn'` is a synonym) or
   `'gillespie'` (Gillespie's direct method, one reaction at a time, mainly as a reference).
 * `sample_future_configuration` leaves the simulation's configuration unchanged, and
   `sample_silence_time` is implemented.

@@ -3,7 +3,7 @@
 Each mutant is a small, plausible bug in ``src/simulator.rs`` (an off-by-one in a ring count, a
 slightly wrong clock rate, bounds that are one reaction too tight, ...). For each mutant this script
 copies the crate to a scratch directory, applies the mutation, builds a wheel, unpacks it, and runs
-``tests/test_exactness.py`` against it (via PYTHONPATH, without touching the installed leap). A
+``tests/test_exactness.py`` against it (via PYTHONPATH, without touching the installed leapex). A
 mutant is *caught* if the tests fail. Every mutant should be caught.
 
     python scripts/mutation_test.py [scratch_dir] [mutant_name ...]
@@ -174,7 +174,7 @@ def test_against(site: Path, quick: bool = True) -> tuple[bool, str]:
 
 def main() -> None:
     args = sys.argv[1:]
-    scratch = Path(args[0]) if args else Path(tempfile.gettempdir()) / "leap-mutants"
+    scratch = Path(args[0]) if args else Path(tempfile.gettempdir()) / "leapex-mutants"
     selected = set(args[1:])
     target_dir = scratch / "cargo-target"
     scratch.mkdir(parents=True, exist_ok=True)

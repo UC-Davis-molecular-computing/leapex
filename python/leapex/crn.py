@@ -3,7 +3,7 @@ Module for describing chemical reaction networks (CRNs).
 
 The notation is the same as in `batss <https://github.com/UC-Davis-molecular-computing/batss>`_
 (whose CRN notation was in turn adapted from https://github.com/enricozb/python-crn), so code that
-builds reactions for batss works unchanged with leap:
+builds reactions for batss works unchanged with leapex:
 
 .. code-block:: python
 
@@ -105,7 +105,7 @@ class Specie:
 
     name: str
     is_special_specie: bool = False
-    """Always False in leap. (batss uses it to mark the filler species it adds; leap adds none.
+    """Always False in leapex. (batss uses it to mark the filler species it adds; leapex adds none.
     The field is kept so that code written for batss, which filters on it, still works.)"""
 
     def __add__(self, other: Specie | Expression) -> Expression:
@@ -619,10 +619,10 @@ def gpac_format(rxns: Iterable[Reaction], init_config: dict[Specie, int]) -> tup
 
     Args:
         rxns: reactions to translate to gpac
-        init_config: dict mapping each (leap) :class:`Specie` to its initial count
+        init_config: dict mapping each (leapex) :class:`Specie` to its initial count
 
     Returns:
-        A tuple of (reactions, config) essentially equivalent to the leap init_config and rxns
+        A tuple of (reactions, config) essentially equivalent to the leapex init_config and rxns
         but using the gpac package's versions of those data structures.
     """
     import gpac as gp  # type: ignore

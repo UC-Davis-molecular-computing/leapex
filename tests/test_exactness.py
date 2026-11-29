@@ -1,4 +1,4 @@
-"""Statistical tests that leap samples from exactly the Gillespie (CME) distribution.
+"""Statistical tests that leapex samples from exactly the Gillespie (CME) distribution.
 
 Every test compares the empirical distribution of the configuration at a fixed time with an exact
 distribution (closed form, or the CME solved by matrix exponential in :mod:`tests.exact`) using a
@@ -39,7 +39,7 @@ from typing import Any, Callable
 import numpy as np
 
 from leapex import Simulation, species
-from leapex.leapex_rust import LeapSimulator
+from leapex.leapex_rust import LeapexSimulator
 
 from tests.exact import binomial_pmf, chi_square_pvalue, cme_distribution, poisson_pmf
 
@@ -243,7 +243,7 @@ class TestCME(ExactnessTestCase):
         )
 
     def test_null_reaction_does_not_matter(self) -> None:
-        """A fast reaction with no net change (dropped by leap, a self-loop in the CME) alongside
+        """A fast reaction with no net change (dropped by leapex, a self-loop in the CME) alongside
         A + B <-> C: the configuration law is the same as without it."""
         a, b, c = species("A B C")
         self.cme_check("null reaction", [(a + b >> a + b).k(50), (a + b | c).k(1.5).r(0.8)], {a: 30, b: 20}, 0.7)
@@ -272,7 +272,7 @@ class TestExactStoppingTimes(unittest.TestCase):
         ]:
             with self.subTest(setting=label):
                 sim = Simulation({m: 100}, rxns, seed=7, **kwargs)
-                rust: LeapSimulator = sim.simulator
+                rust: LeapexSimulator = sim.simulator
                 init = list(rust.config)
                 rows = []
                 for _ in range(samples):
@@ -302,7 +302,7 @@ class TestExactStoppingTimes(unittest.TestCase):
 
 
 class TestAgainstRebop(unittest.TestCase):
-    """leap and rebop (an independent Gillespie implementation) agree on a nonlinear open CRN."""
+    """leapex and rebop (an independent Gillespie implementation) agree on a nonlinear open CRN."""
 
     def test_lotka_volterra_means(self) -> None:
         try:
@@ -315,7 +315,7 @@ class TestAgainstRebop(unittest.TestCase):
         n, t, samples = 1000, 1.0, 2000
         rxns = [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None]
         sim = Simulation({r: n // 2, f: n // 2}, rxns, seed=3)
-        leap_rows = sample_configs(sim, t, samples)
+        leapex_rows = sample_configs(sim, t, samples)
         g = rebop.Gillespie()
         g.add_reaction(1.0, ["R"], ["R", "R"])
         g.add_reaction(1.0 / n, ["R", "F"], ["F", "F"])
@@ -326,7 +326,7 @@ class TestAgainstRebop(unittest.TestCase):
             rebop_r.append(int(ds["R"].values[-1]))
             rebop_f.append(int(ds["F"].values[-1]))
         for name, column, other in [("R", sim.state_dict[r], rebop_r), ("F", sim.state_dict[f], rebop_f)]:
-            p = ks_2samp(leap_rows[:, column], other).pvalue
+            p = ks_2samp(leapex_rows[:, column], other).pvalue
             self.assertGreater(p, ALPHA, f"{name}: KS p = {p:.3g}")
 
 

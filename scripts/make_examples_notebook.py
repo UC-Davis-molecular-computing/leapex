@@ -21,9 +21,9 @@ def code(text: str) -> None:
 
 
 md(r"""
-# CRN examples with leap
+# CRN examples with leapex
 
-`leap` simulates stochastic chemical reaction networks (CRNs) **exactly** -- every run is a sample from
+`leapex` simulates stochastic chemical reaction networks (CRNs) **exactly** -- every run is a sample from
 the same distribution as the Gillespie algorithm -- but instead of simulating one reaction at a time, it
 simulates batches of $\Theta(\sqrt{n})$ reactions at once, where $n$ is the scale of the molecular counts.
 It has the same interface as [batss](https://github.com/UC-Davis-molecular-computing/batss): declare
@@ -163,7 +163,7 @@ limit cycle sits at counts of order $n$, and the initial condition is placed on 
 do not sum to $n$, so `volume=n` is passed explicitly.
 
 The Oregonator is the CRN on which batss is slowest relative to Gillespie: its disparate rate constants
-make most of batss's sampled reactions *passive* (they do nothing). leap has no passive reactions: every
+make most of batss's sampled reactions *passive* (they do nothing). leapex has no passive reactions: every
 reaction it counts is a reaction of the CRN.
 """)
 
@@ -197,7 +197,7 @@ A &\xrightarrow{1} A + X, & 2X + Y &\xrightarrow{1} 3X, \\
 B + X &\xrightarrow{1} B + Y, & X &\xrightarrow{1} \emptyset.
 \end{aligned}$$
 
-Catalysts cost leap nothing: a species whose count cannot change contributes no uncertainty to the
+Catalysts cost leapex nothing: a species whose count cannot change contributes no uncertainty to the
 propensity bounds that determine the batch length, however large or small its count.
 """)
 
@@ -219,7 +219,7 @@ md(r"""
 ## How big are the batches?
 
 Each batch of the algorithm costs about the same amount of work -- a few random variates per reaction
-*channel*, independent of how many reactions the batch contains -- so the speed of leap is governed by the
+*channel*, independent of how many reactions the batch contains -- so the speed of leapex is governed by the
 number of reactions per batch. `sim.stats` reports the work done. The batch length grows like $\sqrt{n}$:
 multiplying $n$ by 100 multiplies the reactions per batch by about 10.
 """)
@@ -244,7 +244,7 @@ code(r"""
 Ns = np.array([row[0] for row in rows], dtype=float)
 per_batch = np.array([row[3] for row in rows])
 fig, ax = plt.subplots(figsize=(5, 4))
-ax.loglog(Ns, per_batch, 'o-', label='leap: reactions per batch')
+ax.loglog(Ns, per_batch, 'o-', label='leapex: reactions per batch')
 ax.loglog(Ns, 0.3 * np.sqrt(Ns), '--', color='gray', label=r'$0.3\sqrt{n}$')
 ax.set_xlabel('n')
 ax.legend()
@@ -256,7 +256,7 @@ md(r"""
 
 The batss paper checks its batching algorithm against Gillespie by simulating dimerization
 $2M \rightleftharpoons D$ from $\#M = 100$ to time $0.5$ many times, and comparing the empirical
-distribution of $\#D$. Here we compare leap against the *exact* distribution, obtained by solving the
+distribution of $\#D$. Here we compare leapex against the *exact* distribution, obtained by solving the
 chemical master equation (a linear ODE on the 51 possible states) with a matrix exponential.
 
 `sample_future_configuration` runs many independent simulations from the current configuration (in Rust,
@@ -284,7 +284,7 @@ exact = expm(Q * t_end)[0]
 
 empirical = np.bincount(samples['D'], minlength=N // 2 + 1) / trials
 fig, ax = plt.subplots(figsize=(7, 4))
-ax.bar(np.arange(N // 2 + 1), empirical, alpha=0.5, label=f'leap ({trials:,} runs)')
+ax.bar(np.arange(N // 2 + 1), empirical, alpha=0.5, label=f'leapex ({trials:,} runs)')
 ax.plot(np.arange(N // 2 + 1), exact, 'k.-', label='exact (master equation)')
 ax.set_xlim(5, 35)
 ax.set_xlabel('#D at time 0.5')

@@ -41,18 +41,18 @@ fn deadline_after(seconds: Option<f64>) -> PyResult<Option<Instant>> {
 /// :meth:`propensities` and :meth:`propensity_bounds` list the remaining reactions, in their
 /// original order. Batch lengths are limited to ``2**40`` (see ALGORITHM.md).
 #[pyclass(module = "leapex.leapex_rust")]
-pub struct LeapSimulator {
+pub struct LeapexSimulator {
     inner: Simulator,
 }
 
 #[pymethods]
-impl LeapSimulator {
+impl LeapexSimulator {
     #[new]
     #[pyo3(signature = (
         init_config,
         reactions,
         seed=None,
-        method="leap",
+        method="leapex",
         target_exceptions=1.0,
         max_batch_length=None,
         batch_length=None,
@@ -77,7 +77,7 @@ impl LeapSimulator {
         }
         let num_species = init_config.len();
         let inner = Simulator::new(num_species, &reactions, init_config, seed, method, params).map_err(value_error)?;
-        Ok(LeapSimulator { inner })
+        Ok(LeapexSimulator { inner })
     }
 
     /// Run until the simulated time reaches ``t_max``.
@@ -203,7 +203,7 @@ impl LeapSimulator {
         self.inner.crn.num_reactions()
     }
 
-    /// ``'leap'`` or ``'gillespie'``.
+    /// ``'leapex'`` or ``'gillespie'``.
     #[getter]
     fn method(&self) -> &'static str {
         self.inner.method.name()
@@ -340,7 +340,7 @@ impl LeapSimulator {
 
     fn __repr__(&self) -> String {
         format!(
-            "LeapSimulator(method={:?}, species={}, reactions={}, time={}, n={})",
+            "LeapexSimulator(method={:?}, species={}, reactions={}, time={}, n={})",
             self.inner.method.name(),
             self.inner.crn.num_species,
             self.inner.crn.num_reactions(),
@@ -352,6 +352,6 @@ impl LeapSimulator {
 
 #[pymodule]
 fn leapex_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<LeapSimulator>()?;
+    m.add_class::<LeapexSimulator>()?;
     Ok(())
 }

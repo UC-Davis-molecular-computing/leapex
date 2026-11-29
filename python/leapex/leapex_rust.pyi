@@ -1,6 +1,6 @@
 """Type stubs for the Rust extension module ``leapex.leapex_rust``."""
 
-class LeapSimulator:
+class LeapexSimulator:
     """
     Exact stochastic simulator for a chemical reaction network (the Rust core of :class:`leapex.Simulation`).
 
@@ -19,7 +19,7 @@ class LeapSimulator:
         init_config: list[int],
         reactions: list[tuple[list[int], list[int], float]],
         seed: int | None = None,
-        method: str = "leap",
+        method: str = "leapex",
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
@@ -68,7 +68,7 @@ class LeapSimulator:
     @property
     def num_reactions(self) -> int: ...
     method: str
-    """``'leap'`` or ``'gillespie'``."""
+    """``'leapex'`` or ``'gillespie'``."""
     target_exceptions: float
     """Target for ``L * delta``, the expected number of exceptional clock rings per batch."""
     max_batch_length: int

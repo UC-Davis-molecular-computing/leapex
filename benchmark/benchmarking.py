@@ -1,16 +1,16 @@
 """
-Benchmark leap against batss and rebop on the five CRNs of the batss paper.
+Benchmark leapex against batss and rebop on the five CRNs of the batss paper.
 
 The CRN definitions (reactions, rate constants, initial conditions, and benchmark end times) are
 copied from batss's ``benchmark/generate_gallery_figures.py``, the authoritative definitions of the
 paper's benchmark CRNs. Rate conventions are matched exactly as in batss's own benchmark:
-leap and batss get ``volume=n``; rebop (which has no notion of volume) gets every order-``o``
+leapex and batss get ``volume=n``; rebop (which has no notion of volume) gets every order-``o``
 rate constant divided by ``n ** (o - 1)``.
 
 Each measurement times one simulation from time 0 to the CRN's benchmark end time, excluding the
 construction of the simulator. Results are cached in ``data/<CRN>_runtime_<backend>_t<end>.json``
-as ``[[n, seconds], ...]`` (the same format batss uses), and leap's work counters in
-``data/<CRN>_stats_leap_t<end>.json``.
+as ``[[n, seconds], ...]`` (the same format batss uses), and leapex's work counters in
+``data/<CRN>_stats_leapex_t<end>.json``.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class CRNSpec:
     """Name used in plots and cache filenames."""
 
     build: Callable[[ModuleType], tuple[list[Any], Callable[[int], dict[Any, int]]]]
-    """Given the package module (``leap`` or ``batss``), return (reactions, n -> initial counts)."""
+    """Given the package module (``leapex`` or ``batss``), return (reactions, n -> initial counts)."""
 
     end_time: float
     """Simulated end time of the runtime benchmark."""
@@ -96,16 +96,16 @@ SPECS: list[CRNSpec] = [
 
 SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
 
-BACKENDS = ("leap", "batss", "rebop")
+BACKENDS = ("leapex", "batss", "rebop")
 
 
 # --- simulators ---------------------------------------------------------------------------------
 
 
-def leap_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
+def leapex_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
     import leapex
 
-    rxns, inits = spec.build(leap)
+    rxns, inits = spec.build(leapex)
     return leapex.Simulation(inits(n), rxns, seed=seed, volume=n, **kwargs)
 
 
@@ -121,7 +121,7 @@ def rebop_model(spec: CRNSpec, n: int):
     import leapex
     import rebop
 
-    rxns, inits = spec.build(leap)
+    rxns, inits = spec.build(leapex)
     model = rebop.Gillespie()
     names: set[str] = set()
     for rxn in leapex.replace_reversible_rxns(rxns):
@@ -141,7 +141,7 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
 
     ``rebop.Gillespie.run`` wraps its Rust core (``model.gillespie``) and then builds an xarray
     ``Dataset`` from the result, which costs about half a millisecond per call regardless of the
-    population size -- far more than the whole simulation at small n. leap's and batss's timed regions
+    population size -- far more than the whole simulation at small n. leapex's and batss's timed regions
     only record a numpy array, so for a comparison of the simulation algorithms we time rebop's core
     the same way its own ``run`` calls it (with the seed derived the same way, so the trajectory is
     unchanged), excluding the Dataset construction. Falls back to the public ``run`` if the core API
@@ -164,9 +164,9 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
 def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> tuple[Callable[[], None], Callable[[], None], Callable[[], dict]]:
     """Return (run, rewind, stats): run simulates [0, end_time]; rewind restores time 0."""
     end = spec.end_time
-    if backend in ("leap", "leap-gillespie"):
-        method = "gillespie" if backend == "leap-gillespie" else "leap"
-        sim = leap_simulation(spec, n, seed, simulator_method=method, **kwargs)
+    if backend in ("leapex", "leapex-gillespie"):
+        method = "gillespie" if backend == "leapex-gillespie" else "leapex"
+        sim = leapex_simulation(spec, n, seed, simulator_method=method, **kwargs)
 
         def run() -> None:
             sim.run(end, end, stopping_interval=end, timer=False)
@@ -201,7 +201,7 @@ def runtime_path(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> Path
 
 
 def stats_path(spec: CRNSpec, data_dir: Path = DATA_DIR) -> Path:
-    return data_dir / f"{spec.name}_stats_leap_t{spec.end_time}.json"
+    return data_dir / f"{spec.name}_stats_leapex_t{spec.end_time}.json"
 
 
 def load_runtimes(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> dict[int, float]:
@@ -236,7 +236,7 @@ def measure(
     max_repeats: int = 5,
 ) -> tuple[float, dict]:
     """Median wall-clock seconds of runs from 0 to ``spec.end_time`` (fast runs are repeated until
-    ``min_total_seconds`` have elapsed, at most ``max_repeats`` times), and the last run's leap stats."""
+    ``min_total_seconds`` have elapsed, at most ``max_repeats`` times), and the last run's leapex stats."""
     run, rewind, stats = make_runner(backend, spec, n, seed)
     times: list[float] = []
     while True:
@@ -282,7 +282,7 @@ def benchmark(
     for spec in specs:
         data = {b: load_runtimes(spec, b, data_dir) for b in backends}
         all_stats: dict[str, dict] = {}
-        if "leap" in backends and stats_path(spec, data_dir).exists():
+        if "leapex" in backends and stats_path(spec, data_dir).exists():
             all_stats = json.loads(stats_path(spec, data_dir).read_text())
         previous: dict[str, tuple[int, float]] = {}
         stopped: dict[str, list[int]] = {}  # backend -> sizes it will not measure in this run
@@ -301,7 +301,7 @@ def benchmark(
                 previous[backend] = (n, seconds)
                 data[backend][n] = seconds
                 _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
-                if backend == "leap":
+                if backend == "leapex":
                     all_stats[str(n)] = stats
                     _write_json(stats_path(spec, data_dir), all_stats)
                 extra = ""
@@ -314,20 +314,20 @@ def benchmark(
         for backend, skipped in stopped.items():
             for m in skipped:
                 data[backend].pop(m, None)
-                if backend == "leap":
+                if backend == "leapex":
                     all_stats.pop(str(m), None)
             _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
-            if backend == "leap":
+            if backend == "leapex":
                 _write_json(stats_path(spec, data_dir), all_stats)
 
 
 # --- plotting -------------------------------------------------------------------------------------
 
 STYLE = {
-    "leap": dict(marker="o", color="#1b7837"),
+    "leapex": dict(marker="o", color="#1b7837"),
     "batss": dict(marker="s", color="#2166ac"),
     "rebop": dict(marker="^", color="#b2182b"),
-    "leap-gillespie": dict(marker="v", color="#888888"),
+    "leapex-gillespie": dict(marker="v", color="#888888"),
 }
 
 
@@ -364,7 +364,7 @@ def plot_all_runtimes(path: Path | None = None, backends: Iterable[str] = BACKEN
 
 
 def speedup_table(data_dir: Path = DATA_DIR):
-    """DataFrame of run times and leap's speedup over batss and rebop, per CRN and n."""
+    """DataFrame of run times and leapex's speedup over batss and rebop, per CRN and n."""
     import pandas as pd
 
     rows = []
@@ -374,7 +374,7 @@ def speedup_table(data_dir: Path = DATA_DIR):
             row: dict[str, Any] = {"CRN": spec.name, "n": n}
             for b in BACKENDS:
                 row[f"{b} (s)"] = runtimes[b].get(n, float("nan"))
-            row["leap vs batss"] = row["batss (s)"] / row["leap (s)"]
-            row["leap vs rebop"] = row["rebop (s)"] / row["leap (s)"]
+            row["leapex vs batss"] = row["batss (s)"] / row["leapex (s)"]
+            row["leapex vs rebop"] = row["rebop (s)"] / row["leapex (s)"]
             rows.append(row)
     return pd.DataFrame(rows)

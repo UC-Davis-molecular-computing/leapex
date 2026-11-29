@@ -8,14 +8,14 @@
   * `sampling.rs`: geometric, Erlang, binomial, categorical and multinomial variates;
   * `simulator.rs`: the batch step of [ALGORITHM.md](ALGORITHM.md), the batch-length controller, and a
     reference Gillespie direct method;
-  * `python.rs`: the pyo3 bindings (`leapex.leapex_rust.LeapSimulator`). Only this file depends on pyo3,
+  * `python.rs`: the pyo3 bindings (`leapex.leapex_rust.LeapexSimulator`). Only this file depends on pyo3,
     and only when the `python` feature (on by default) is enabled.
 * `python/leapex/` — the Python package: `crn.py` (reaction notation, as in batss), `simulation.py`
   (`Simulation`, with the batss interface), `snapshot.py` (live plots, as in batss), `leapex_rust.pyi`
   (type stubs for the extension module).
 * `tests/` — `test_api.py` (interface, reproducibility, bounds, errors), `test_exactness.py` (statistical
   tests against exact distributions), `exact.py` (CME solver and goodness-of-fit helpers).
-* `benchmark/` — `benchmarking.py` (CRN definitions, runners for leap/batss/rebop, plots),
+* `benchmark/` — `benchmarking.py` (CRN definitions, runners for leapex/batss/rebop, plots),
   `run_benchmarks.py` (CLI), `benchmark.ipynb`, and cached results in `data/` (committed).
 * `examples/crn_examples.ipynb` — the example notebook.
 * `scripts/` — notebook generators and `mutation_test.py`.
@@ -34,7 +34,7 @@ maturin develop --release        # build and install into the active virtualenv 
   works from any interpreter.
 * Rebuild after every change to `src/`; changes to `python/` take effect immediately.
 * **Dropbox / synced folders:** put cargo's build directory outside the synced tree, e.g.
-  `CARGO_TARGET_DIR=$LOCALAPPDATA/leap-cargo-target` (Windows) or `$HOME/leap-cargo-target`. This avoids
+  `CARGO_TARGET_DIR=$LOCALAPPDATA/leapex-cargo-target` (Windows) or `$HOME/leapex-cargo-target`. This avoids
   syncing gigabytes of build artifacts and an intermittent Windows file lock (`os error 32`).
 * **Windows "file is being used by another process":** a Python process (typically a Jupyter kernel) has
   the extension module loaded. Restart that kernel and rebuild.
@@ -63,8 +63,8 @@ exactness tests catch each of them (about a minute per mutant). Keep it passing 
 ## Benchmarks
 
 ```
-python benchmark/run_benchmarks.py                    # all CRNs, leap/batss/rebop, n = 10^2..10^10
-python benchmark/run_benchmarks.py --backend leap     # only leap (e.g. after changing the Rust core)
+python benchmark/run_benchmarks.py                    # all CRNs, leapex/batss/rebop, n = 10^2..10^10
+python benchmark/run_benchmarks.py --backend leapex     # only leapex (e.g. after changing the Rust core)
 python benchmark/run_benchmarks.py --plot-only        # redraw data/runtimes.png and data/speedups.md
 python scripts/make_benchmark_notebook.py             # regenerate and execute benchmark/benchmark.ipynb
 ```

@@ -1,5 +1,5 @@
 """
-leap: exact batched stochastic simulation of chemical reaction networks.
+leapex: exact batched stochastic simulation of chemical reaction networks.
 
 This package provides tools for simulating chemical reaction networks (CRNs) exactly, i.e., sampling
 from the same distribution as the Gillespie algorithm, but advancing many reactions at a time. The
@@ -36,4 +36,4 @@ except Exception:
 from leapex.crn import *  # noqa: F401,F403
 from leapex.snapshot import *  # noqa: F401,F403
 from leapex.simulation import *  # noqa: F401,F403
-from leapex.leapex_rust import LeapSimulator  # noqa: F401
+from leapex.leapex_rust import LeapexSimulator  # noqa: F401

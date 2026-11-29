@@ -1,4 +1,4 @@
-//! The leap simulator: exact batched simulation from propensity bounds (see ALGORITHM.md),
+//! The leapex simulator: exact batched simulation from propensity bounds (see ALGORITHM.md),
 //! plus a plain Gillespie direct-method simulator used as an in-house reference.
 
 use rand::rngs::SmallRng;
@@ -11,7 +11,7 @@ use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capp
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     /// The batched algorithm of ALGORITHM.md.
-    Leap,
+    Leapex,
     /// Gillespie's direct method, one reaction at a time (reference implementation).
     Gillespie,
 }
@@ -19,15 +19,15 @@ pub enum Method {
 impl Method {
     pub fn parse(name: &str) -> Result<Method, String> {
         match name.to_ascii_lowercase().as_str() {
-            "leap" | "crn" => Ok(Method::Leap),
+            "leapex" | "crn" => Ok(Method::Leapex),
             "gillespie" | "ssa" => Ok(Method::Gillespie),
-            other => Err(format!("unknown method {other:?}; expected 'leap' or 'gillespie'")),
+            other => Err(format!("unknown method {other:?}; expected 'leapex' or 'gillespie'")),
         }
     }
 
     pub fn name(&self) -> &'static str {
         match self {
-            Method::Leap => "leap",
+            Method::Leapex => "leapex",
             Method::Gillespie => "gillespie",
         }
     }
@@ -243,7 +243,7 @@ impl Simulator {
         Ok(())
     }
 
-    /// Whether the leap method may take Gillespie steps where batches would be short.
+    /// Whether the leapex method may take Gillespie steps where batches would be short.
     #[inline]
     fn direct_steps_enabled(&self) -> bool {
         self.params.fixed_batch_length.is_none() && self.params.direct_threshold > 0.0
@@ -342,7 +342,7 @@ impl Simulator {
             }
             steps += 1;
             let step = match self.method {
-                Method::Leap => self.leap_step(t_end),
+                Method::Leapex => self.leapex_step(t_end),
                 Method::Gillespie => self.gillespie_step(t_end),
             };
             match step {
@@ -435,13 +435,13 @@ impl Simulator {
         });
     }
 
-    /// One step of the leap method: a batch (ALGORITHM.md §4), or a Gillespie step when batches
+    /// One step of the leapex method: a batch (ALGORITHM.md §4), or a Gillespie step when batches
     /// are expected to be so short that a Gillespie step per reaction is cheaper (ALGORITHM.md §5).
     ///
     /// The choice depends only on the current configuration and on earlier steps (never on
     /// randomness drawn for the coming step), and both kinds of step are exact, so any mixture of
     /// them is exact.
-    fn leap_step(&mut self, t_end: f64) -> Step {
+    fn leapex_step(&mut self, t_end: f64) -> Step {
         if self.direct_mode && self.direct_steps_left > 0 && self.direct_steps_enabled() {
             self.direct_steps_left -= 1;
             return self.direct_step(t_end);
@@ -479,7 +479,7 @@ impl Simulator {
         step
     }
 
-    /// One batch of the leap algorithm (ALGORITHM.md §4) with batch length `l`, using the bounds
+    /// One batch of the leapex algorithm (ALGORITHM.md §4) with batch length `l`, using the bounds
     /// computed by [`Simulator::prepare_batch`].
     fn run_batch(&mut self, l: u64, t_end: f64) -> Step {
         let b = self.bound_b;
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn reaches_end_time_exactly() {
-        let mut sim = decay(1000, Method::Leap, Params::default(), 1);
+        let mut sim = decay(1000, Method::Leapex, Params::default(), 1);
         assert_eq!(sim.run_steps(0.5, false, u64::MAX), RunStatus::Reached);
         assert_eq!(sim.time, 0.5);
         assert_eq!(sim.run_steps(0.75, false, u64::MAX), RunStatus::Reached);
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn stops_when_silent() {
-        let mut sim = decay(50, Method::Leap, Params::default(), 2);
+        let mut sim = decay(50, Method::Leapex, Params::default(), 2);
         assert_eq!(sim.run_steps(f64::INFINITY, true, u64::MAX), RunStatus::Silent);
         assert_eq!(sim.config, vec![0]);
         assert!(sim.time.is_finite() && sim.time > 0.0);
@@ -592,7 +592,7 @@ mod tests {
     #[test]
     fn same_seed_same_result() {
         let run = |seed| {
-            let mut sim = decay(100_000, Method::Leap, Params::default(), seed);
+            let mut sim = decay(100_000, Method::Leapex, Params::default(), seed);
             sim.run_steps(1.0, false, u64::MAX);
             (sim.config.clone(), sim.stats.reactions)
         };
@@ -603,23 +603,23 @@ mod tests {
     #[test]
     fn direct_mode_used_only_when_batches_are_short() {
         // small counts: batches would yield few reactions, so Gillespie steps take over
-        let mut small = decay(30, Method::Leap, Params::default(), 3);
+        let mut small = decay(30, Method::Leapex, Params::default(), 3);
         small.run_steps(f64::INFINITY, true, u64::MAX);
         assert!(small.stats.direct_steps > 0);
         assert_eq!(small.config, vec![0]);
         // batches only
         let params = Params { direct_threshold: 0.0, ..Params::default() };
-        let mut only_batches = decay(30, Method::Leap, params, 3);
+        let mut only_batches = decay(30, Method::Leapex, params, 3);
         only_batches.run_steps(f64::INFINITY, true, u64::MAX);
         assert_eq!(only_batches.stats.direct_steps, 0);
         assert!(only_batches.stats.batches > 0);
         // large counts: almost all reactions are simulated in batches
-        let mut large = decay(1_000_000, Method::Leap, Params::default(), 3);
+        let mut large = decay(1_000_000, Method::Leapex, Params::default(), 3);
         large.run_steps(1.0, false, u64::MAX);
         assert!(large.stats.direct_steps < large.stats.reactions / 1000, "{:?}", large.stats);
         // fixed batch length disables direct steps
         let params = Params { fixed_batch_length: Some(3), ..Params::default() };
-        let mut fixed = decay(30, Method::Leap, params, 3);
+        let mut fixed = decay(30, Method::Leapex, params, 3);
         fixed.run_steps(f64::INFINITY, true, u64::MAX);
         assert_eq!(fixed.stats.direct_steps, 0);
     }
@@ -634,7 +634,7 @@ mod tests {
         let p = (-t).exp();
         let (mean, var) = (n as f64 * p, n as f64 * p * (1.0 - p));
         let params = Params { direct_threshold: 0.0, ..Params::default() };
-        let mut sim = decay(n, Method::Leap, params, 23);
+        let mut sim = decay(n, Method::Leapex, params, 23);
         let trials = 20_000;
         let (mut s1, mut s2) = (0.0, 0.0);
         for _ in 0..trials {
@@ -660,7 +660,7 @@ mod tests {
         assert!(Simulator::validate_params(&fixed).is_err());
         let ok = Params { fixed_batch_length: Some(MAX_BATCH_LENGTH), ..Params::default() };
         assert!(Simulator::validate_params(&ok).is_ok());
-        let mut sim = decay(10, Method::Leap, Params::default(), 1);
+        let mut sim = decay(10, Method::Leapex, Params::default(), 1);
         assert!(sim.reset(vec![10], f64::NAN).is_err());
         assert!(sim.reset(vec![10], f64::NEG_INFINITY).is_err());
         assert!(sim.reset(vec![10], 3.5).is_ok());
@@ -668,7 +668,7 @@ mod tests {
 
     #[test]
     fn disabling_direct_steps_clears_direct_mode() {
-        let mut sim = decay(30, Method::Leap, Params::default(), 4);
+        let mut sim = decay(30, Method::Leapex, Params::default(), 4);
         sim.run_steps(0.05, false, u64::MAX);
         assert!(sim.in_direct_mode());
         let params = Params { direct_threshold: 0.0, ..sim.params.clone() };
@@ -683,12 +683,12 @@ mod tests {
     fn rate_zero_reactions_are_not_simulated() {
         // A -> B at rate 1, and 2B -> 0 at rate 0 (which would otherwise widen the box for B)
         let specs = vec![(vec![0], vec![1], 1.0), (vec![1, 1], vec![], 0.0)];
-        let sim = Simulator::new(2, &specs, vec![10, 0], Some(1), Method::Leap, Params::default()).unwrap();
+        let sim = Simulator::new(2, &specs, vec![10, 0], Some(1), Method::Leapex, Params::default()).unwrap();
         assert_eq!(sim.crn.num_reactions(), 1);
         assert_eq!(sim.crn.max_decrease, vec![1, 0]);
         // validation errors cite the caller's index even after a dropped reaction
         let bad = vec![(vec![0], vec![0], 1.0), (vec![0], vec![1], -2.0)];
-        let err = Simulator::new(2, &bad, vec![1, 1], None, Method::Leap, Params::default()).unwrap_err();
+        let err = Simulator::new(2, &bad, vec![1, 1], None, Method::Leapex, Params::default()).unwrap_err();
         assert!(err.starts_with("reaction 1:"), "{err}");
     }
 
@@ -696,13 +696,13 @@ mod tests {
     fn null_reactions_are_not_simulated() {
         // A + B -> A + B (fast, no net change), A -> B
         let specs = vec![(vec![0, 1], vec![1, 0], 1000.0), (vec![0], vec![1], 1.0)];
-        let mut sim = Simulator::new(2, &specs, vec![1000, 1000], Some(1), Method::Leap, Params::default()).unwrap();
+        let mut sim = Simulator::new(2, &specs, vec![1000, 1000], Some(1), Method::Leapex, Params::default()).unwrap();
         assert_eq!(sim.crn.num_reactions(), 1);
         sim.run_steps(f64::INFINITY, true, u64::MAX);
         assert_eq!(sim.config, vec![0, 2000]);
         assert_eq!(sim.stats.reactions, 1000);
         // invalid null reactions are still rejected
-        assert!(Simulator::new(2, &[(vec![5], vec![5], 1.0)], vec![1, 1], None, Method::Leap, Params::default()).is_err());
+        assert!(Simulator::new(2, &[(vec![5], vec![5], 1.0)], vec![1, 1], None, Method::Leapex, Params::default()).is_err());
     }
 
     /// A -> 0 from n: A(t) ~ Binomial(n, e^{-t}). Check the mean and variance of A(t) for
@@ -715,7 +715,7 @@ mod tests {
         let mean = n as f64 * p;
         let var = n as f64 * p * (1.0 - p);
         for fixed in [None, Some(1u64), Some(5), Some(40), Some(1000)] {
-            for method in [Method::Leap, Method::Gillespie] {
+            for method in [Method::Leapex, Method::Gillespie] {
                 if method == Method::Gillespie && fixed.is_some() {
                     continue;
                 }

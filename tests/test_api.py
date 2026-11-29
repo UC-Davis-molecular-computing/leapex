@@ -1,4 +1,4 @@
-"""Tests of the leap Python API: CRN notation, the Simulation interface (the same as batss's),
+"""Tests of the leapex Python API: CRN notation, the Simulation interface (the same as batss's),
 reproducibility, propensity bounds, and error handling.
 
 Run with ``python -m unittest tests.test_api`` (or pytest).
@@ -15,7 +15,7 @@ import pandas as pd
 
 from leapex import CRN, Reaction, RateConstantUnits, Simulation, avogadro, species, time_trials
 from leapex.crn import replace_reversible_rxns
-from leapex.leapex_rust import LeapSimulator
+from leapex.leapex_rust import LeapexSimulator
 
 
 class TestNotation(unittest.TestCase):
@@ -237,7 +237,7 @@ class TestSimulationInterface(unittest.TestCase):
         stats = sim.stats
         self.assertEqual(stats["reactions"], stats["gillespie_steps"])
         self.assertEqual(0, stats["batches"])
-        self.assertEqual("leap", Simulation({self.r: 5}, self.rxns, simulator_method="crn").simulator_method)
+        self.assertEqual("leapex", Simulation({self.r: 5}, self.rxns, simulator_method="crn").simulator_method)
 
 
 class TestDirectMode(unittest.TestCase):
@@ -471,7 +471,7 @@ class TestErrors(unittest.TestCase):
 class TestRustSimulator(unittest.TestCase):
     def test_propensity_bounds(self) -> None:
         # A + B -> 2B (c = 0.5), A -> 0 (c = 2), from A = 10, B = 4
-        rust = LeapSimulator([10, 4], [([0, 1], [1, 1], 0.5), ([0], [], 2.0)], seed=1)
+        rust = LeapexSimulator([10, 4], [([0, 1], [1, 1], 0.5), ([0], [], 2.0)], seed=1)
         lower, upper = rust.propensity_bounds(1)
         self.assertEqual(lower, upper)
         self.assertEqual([0.5 * 10 * 4, 2.0 * 10], lower)
@@ -499,7 +499,7 @@ class TestRustSimulator(unittest.TestCase):
         for trial in range(300):
             x0 = [int(v) for v in rng.integers(0, 60, size=3)]
             length = int(rng.integers(1, 40))
-            rust = LeapSimulator(x0, rxns, seed=trial)
+            rust = LeapexSimulator(x0, rxns, seed=trial)
             lower, upper = rust.propensity_bounds(length)
             x = np.array(x0)
             for step in range(length):

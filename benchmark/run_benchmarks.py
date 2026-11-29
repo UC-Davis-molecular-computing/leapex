@@ -1,7 +1,7 @@
 """Run the runtime benchmarks and cache the results in benchmark/data/.
 
     python benchmark/run_benchmarks.py                       # all CRNs, all backends, n = 10^2..10^10
-    python benchmark/run_benchmarks.py --crn Oregonator --backend leap --max-exponent 12
+    python benchmark/run_benchmarks.py --crn Oregonator --backend leapex --max-exponent 12
     python benchmark/run_benchmarks.py --plot-only
 
 Run on an otherwise idle machine: these are wall-clock timings. A (CRN, backend) pair stops at
@@ -69,7 +69,7 @@ def write_machine_info() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--crn", action="append", choices=list(SPEC_BY_NAME), help="CRN(s) to benchmark (default all)")
-    parser.add_argument("--backend", action="append", choices=list(BACKENDS) + ["leap-gillespie"])
+    parser.add_argument("--backend", action="append", choices=list(BACKENDS) + ["leapex-gillespie"])
     parser.add_argument("--min-exponent", type=int, default=2)
     parser.add_argument("--max-exponent", type=int, default=10)
     parser.add_argument("--max-seconds", type=float, default=30.0)

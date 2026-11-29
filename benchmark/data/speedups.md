@@ -1,4 +1,4 @@
-| CRN                 |             n |   leap (s) |   batss (s) |   rebop (s) |   leap vs batss |   leap vs rebop |
+| CRN                 |             n |   leapex (s) |   batss (s) |   rebop (s) |   leapex vs batss |   leapex vs rebop |
 |:--------------------|--------------:|-----------:|------------:|------------:|----------------:|----------------:|
 | Dimerization        |           100 |  8.6e-06   |   7.34e-05  |   4e-06     |          8.535  |          0.4651 |
 | Dimerization        |          1000 |  1.63e-05  |   0.000397  |   1.09e-05  |         24.36   |          0.6687 |

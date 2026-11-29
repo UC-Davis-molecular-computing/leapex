@@ -4,10 +4,10 @@
 //! random variate generation", CACM 1988), vendored with changes that keep the per-variate error at
 //! the level of f64 rounding of the parameters for large `n`. The upstream code loses accuracy
 //! roughly in proportion to `n * 2^-54`, e.g. about `1e-4` in total variation at `n = 2^40`, which
-//! leap can reach when every propensity is constant (then only `L_max = 2^40` limits the batch
+//! leapex can reach when every propensity is constant (then only `L_max = 2^40` limits the batch
 //! length). BTPE works with absolute f64 positions near the mode `m ~ n p`, so it needs
 //! `n p < 2^52` (beyond that, candidates can no longer represent every integer), and integer
-//! conversions need `n < 2^62`; leap's binomials have `n <= 2^40`. All changes are plain f64; no
+//! conversions need `n < 2^62`; leapex's binomials have `n <= 2^40`. All changes are plain f64; no
 //! extended precision is needed:
 //!
 //! 1. BINV: `P(X = 0) = (1-p)^n` is computed as `exp(n * ln_1p(-p))` instead of `q.powf(n)` with
