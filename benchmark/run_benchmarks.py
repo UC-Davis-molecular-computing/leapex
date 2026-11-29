@@ -47,7 +47,7 @@ def cpu_name() -> str:
     return platform.processor()
 
 
-def write_machine_info() -> None:
+def write_machine_info(data_dir: Path = DATA_DIR) -> None:
     import importlib.metadata
     import os
     import platform
@@ -62,8 +62,8 @@ def write_machine_info() -> None:
             lines.append(f"{package}: {importlib.metadata.version(package)}")
         except importlib.metadata.PackageNotFoundError:
             lines.append(f"{package}: not installed")
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (DATA_DIR / "machine.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "machine.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main() -> None:

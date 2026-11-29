@@ -16,7 +16,9 @@
 * `tests/` — `test_api.py` (interface, reproducibility, bounds, errors), `test_exactness.py` (statistical
   tests against exact distributions), `exact.py` (CME solver and goodness-of-fit helpers).
 * `benchmark/` — `benchmarking.py` (CRN definitions, runners for leapex/batss/rebop, plots),
-  `run_benchmarks.py` (CLI), `benchmark.ipynb`, and cached results in `data/` (committed).
+  `run_benchmarks.py` (CLI), `benchmark.ipynb`, and cached results in `data/` (committed);
+  `challenges.py` and `run_challenges.py` benchmark CRNs that are hard for other simulators (see
+  [TODO.md](TODO.md)), with results in `data/challenges/`.
 * `examples/crn_examples.ipynb` — the example notebook.
 * `scripts/` — notebook generators and `mutation_test.py`.
 
@@ -67,6 +69,8 @@ python benchmark/run_benchmarks.py                    # all CRNs, leapex/batss/r
 python benchmark/run_benchmarks.py --backend leapex     # only leapex (e.g. after changing the Rust core)
 python benchmark/run_benchmarks.py --plot-only        # redraw data/runtimes.png and data/speedups.md
 python scripts/make_benchmark_notebook.py             # regenerate and execute benchmark/benchmark.ipynb
+python benchmark/run_challenges.py --check            # hard CRNs (TODO.md): do the simulators agree?
+python benchmark/run_challenges.py                    # hard CRNs: run time vs n and parameter sweeps
 ```
 
 The batss and rebop benchmarks need both packages installed in the same environment. Run benchmarks on an

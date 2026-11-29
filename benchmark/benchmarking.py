@@ -33,8 +33,10 @@ class CRNSpec:
     name: str
     """Name used in plots and cache filenames."""
 
-    build: Callable[[ModuleType], tuple[list[Any], Callable[[int], dict[Any, int]]]]
-    """Given the package module (``leapex`` or ``batss``), return (reactions, n -> initial counts)."""
+    build: Callable[[ModuleType, int], tuple[list[Any], dict[Any, int]]]
+    """Given the package module (``leapex`` or ``batss``) and the size ``n``, return (reactions,
+    initial counts). Simulations use ``volume=n``; a CRN whose rate constants must change with ``n``
+    (e.g. so that a single gene copy drives a flux proportional to ``n``) can set them from ``n``."""
 
     end_time: float
     """Simulated end time of the runtime benchmark."""
@@ -43,17 +45,17 @@ class CRNSpec:
     """End time used for trajectory plots."""
 
 
-def _dimerization(pkg: ModuleType):
+def _dimerization(pkg: ModuleType, n: int):
     m, d = pkg.species("M D")
-    return [(m + m >> d).k(1), (d >> m + m).k(1)], lambda n: {m: n}
+    return [(m + m >> d).k(1), (d >> m + m).k(1)], {m: n}
 
 
-def _lotka_volterra(pkg: ModuleType):
+def _lotka_volterra(pkg: ModuleType, n: int):
     r, f = pkg.species("R F")
-    return [(r + f >> 2 * f).k(1), (r >> 2 * r).k(1), (f >> None).k(1)], lambda n: {r: n // 2, f: n - n // 2}
+    return [(r + f >> 2 * f).k(1), (r >> 2 * r).k(1), (f >> None).k(1)], {r: n // 2, f: n - n // 2}
 
 
-def _rossler(pkg: ModuleType):
+def _rossler(pkg: ModuleType, n: int):
     y1, y2, y3 = pkg.species("X1 X2 X3")
     rxns = [
         (y1 >> 2 * y1).k(30),
@@ -64,10 +66,10 @@ def _rossler(pkg: ModuleType):
         (y3 >> 2 * y3).k(16.5),
         (2 * y3 >> y3).k(0.5),
     ]
-    return rxns, lambda n: {y1: n // 3, y2: n // 3, y3: n // 3}
+    return rxns, {y1: n // 3, y2: n // 3, y3: n // 3}
 
 
-def _oregonator(pkg: ModuleType):
+def _oregonator(pkg: ModuleType, n: int):
     x1, x2, x3 = pkg.species("X1 X2 X3")
     rxns = [
         (x2 >> x1).k(0.0871),
@@ -77,13 +79,13 @@ def _oregonator(pkg: ModuleType):
         (x3 >> x2).k(443.324),
         (x3 >> None).k(2.676),
     ]
-    return rxns, lambda n: {x1: int(0.0029 * n), x2: int(0.5358 * n), x3: int(0.0034 * n)}
+    return rxns, {x1: int(0.0029 * n), x2: int(0.5358 * n), x3: int(0.0034 * n)}
 
 
-def _brusselator(pkg: ModuleType):
+def _brusselator(pkg: ModuleType, n: int):
     a, b, x, y = pkg.species("A B X Y")
     rxns = [(a >> a + x).k(1), (2 * x + y >> 3 * x).k(1), (b + x >> b + y).k(1), (x >> None).k(1)]
-    return rxns, lambda n: {a: n, b: 3 * n, x: n, y: n}
+    return rxns, {a: n, b: 3 * n, x: n, y: n}
 
 
 SPECS: list[CRNSpec] = [
@@ -105,15 +107,15 @@ BACKENDS = ("leapex", "batss", "rebop")
 def leapex_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
     import leapex
 
-    rxns, inits = spec.build(leapex)
-    return leapex.Simulation(inits(n), rxns, seed=seed, volume=n, **kwargs)
+    rxns, init = spec.build(leapex, n)
+    return leapex.Simulation(init, rxns, seed=seed, volume=n, **kwargs)
 
 
 def batss_simulation(spec: CRNSpec, n: int, seed: int = 1):
     import batss
 
-    rxns, inits = spec.build(batss)
-    return batss.Simulation(inits(n), rxns, simulator_method="crn", continuous_time=True, seed=seed, volume=n)
+    rxns, init = spec.build(batss, n)
+    return batss.Simulation(init, rxns, simulator_method="crn", continuous_time=True, seed=seed, volume=n)
 
 
 def rebop_model(spec: CRNSpec, n: int):
@@ -121,7 +123,7 @@ def rebop_model(spec: CRNSpec, n: int):
     import leapex
     import rebop
 
-    rxns, inits = spec.build(leapex)
+    rxns, init_counts = spec.build(leapex, n)
     model = rebop.Gillespie()
     names: set[str] = set()
     for rxn in leapex.replace_reversible_rxns(rxns):
@@ -130,10 +132,22 @@ def rebop_model(spec: CRNSpec, n: int):
         names.update(reactants)
         names.update(products)
         model.add_reaction(rxn.rate_constant / n ** (len(reactants) - 1), reactants, products)
-    init = {s.name: c for s, c in inits(n).items()}
+    init = {s.name: c for s, c in init_counts.items()}
     for name in names:
         init.setdefault(name, 0)
     return model, init
+
+
+REBOP_SPARSE_MIN_SPECIES = 5
+"""rebop's core (0.9.1) represents reactions densely unless told otherwise, so each propensity costs
+time proportional to the number of species. On CRNs with 5 to 100 species its sparse representation
+was 1.1x to 38x faster (never slower), and with at most 4 species neither was consistently faster
+(0.9x to 1.1x), so the benchmark CRNs of the batss paper (2-4 species) keep rebop's default."""
+
+
+def rebop_sparse(init: dict[str, int]) -> bool:
+    """Whether to run rebop with sparse reactions on a CRN with these species."""
+    return len(init) >= REBOP_SPARSE_MIN_SPECIES
 
 
 def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -> Callable[[], None]:
@@ -145,18 +159,21 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
     only record a numpy array, so for a comparison of the simulation algorithms we time rebop's core
     the same way its own ``run`` calls it (with the seed derived the same way, so the trajectory is
     unchanged), excluding the Dataset construction. Falls back to the public ``run`` if the core API
-    differs from rebop 0.9's.
+    differs from rebop 0.9's. (The core builds its reaction list at every call, in time proportional to
+    reactions times species: about 0.5 s for 10^4 species and 2 * 10^4 reactions, and microseconds for
+    small CRNs. It is included in the timing.)
     """
     import numpy as np
 
+    sparse = rebop_sparse(init)
     core = getattr(model, "gillespie", None)
     if core is None or not hasattr(core, "set_init") or not hasattr(core, "run"):
-        return lambda: model.run(init, end, 1, rng=seed)
+        return lambda: model.run(init, end, 1, rng=seed, sparse=sparse)
     core_seed = np.random.default_rng(seed).integers(np.iinfo(np.uint64).max, dtype=np.uint64)
 
     def run() -> None:
         core.set_init(init)
-        core.run(end, 1, params={}, seed=core_seed, sparse=None, var_names=None)
+        core.run(end, 1, params={}, seed=core_seed, sparse=sparse, var_names=None)
 
     return run
 
