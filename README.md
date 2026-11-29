@@ -83,8 +83,8 @@ and batss) and with approximate ones such as [tau-leaping](https://en.wikipedia.
 
 ## Usage
 
-The interface is the same as batss's (see the
-[batss README](https://github.com/UC-Davis-molecular-computing/batss#readme) for a longer tour);
+The interface is the same as 
+[`batss`](https://github.com/UC-Davis-molecular-computing/batss#readme);
 code written for batss typically runs unchanged with `from leapex import ...`.
 
 * **Species and reactions.** `species('A B C')` returns one `Specie` per name. `>>` separates reactants
