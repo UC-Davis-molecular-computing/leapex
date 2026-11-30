@@ -89,7 +89,7 @@ class TestSimulationInterface(unittest.TestCase):
         self.assertIsInstance(h, pd.DataFrame)
         self.assertEqual(["F", "R"], list(h.columns))
         self.assertEqual([0.25 * i for i in range(9)], list(h.index))
-        self.assertEqual("time (continuous units)", h.index.name)
+        self.assertEqual("time", h.index.name)
         self.assertEqual(2.0, sim.time)
         self.assertEqual(1000, sim.n)
         self.assertEqual(1000, sim.volume)
@@ -254,16 +254,6 @@ class TestSimulationInterface(unittest.TestCase):
         df = time_trials([2 * leader >> leader + follower], [10, 20], lambda n: {leader: n}, num_trials=5)
         self.assertEqual(10, len(df))
         self.assertEqual({10, 20}, set(df["n"]))
-
-    def test_gillespie_method(self) -> None:
-        """simulator_method='gillespie' uses only Gillespie steps; 'crn' is an alias for leapex."""
-        sim = Simulation({self.r: 500, self.f: 500}, self.rxns, seed=0, simulator_method="gillespie")
-        sim.run(1.0, 0.5, timer=False)
-        self.assertEqual("gillespie", sim.simulator.method)
-        stats = sim.stats
-        self.assertEqual(stats["reactions"], stats["gillespie_steps"])
-        self.assertEqual(0, stats["batches"])
-        self.assertEqual("leapex", Simulation({self.r: 5}, self.rxns, simulator_method="crn").simulator_method)
 
 
 class TestDirectMode(unittest.TestCase):
@@ -471,10 +461,6 @@ class TestErrors(unittest.TestCase):
             Simulation({a: -1}, rxns)
         with self.assertRaises(ValueError):
             Simulation({a: 1.5}, rxns)
-        with self.assertRaises(ValueError):
-            Simulation({a: 1}, rxns, continuous_time=False)
-        with self.assertRaises(ValueError):
-            Simulation({a: 1}, rxns, simulator_method="multibatch")
         with self.assertRaises(TypeError):
             Simulation({a: 1}, {(a, b): (b, b)})  # population-protocol dict rule
         with self.assertRaises(ValueError):

@@ -206,9 +206,8 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
 def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> tuple[Callable[[], None], Callable[[], None], Callable[[], dict]]:
     """Return (run, rewind, stats): run simulates [0, end_time]; rewind restores time 0."""
     end = spec.end_time
-    if backend in ("leapex", "leapex-gillespie"):
-        method = "gillespie" if backend == "leapex-gillespie" else "leapex"
-        sim = leapex_simulation(spec, n, seed, simulator_method=method, **kwargs)
+    if backend == "leapex":
+        sim = leapex_simulation(spec, n, seed, **kwargs)
 
         def run() -> None:
             sim.run(end, end, stopping_interval=end, timer=False)
@@ -373,7 +372,6 @@ STYLE = {
     "leapex": dict(marker="o", color="#1b7837"),
     "batss": dict(marker="s", color="#2166ac"),
     "rebop": dict(marker="^", color="#b2182b"),
-    "leapex-gillespie": dict(marker="v", color="#888888"),
 }
 
 

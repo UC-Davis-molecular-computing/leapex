@@ -49,8 +49,6 @@ ConvergenceDetector: TypeAlias = Callable[[dict[Specie, int]], bool]
 
 InitialCondition: TypeAlias = dict[Specie, int]
 
-SIMULATOR_METHODS = ("leapex", "crn", "gillespie")
-
 
 def _as_count(value: Any, specie: Any) -> int:
     """Convert an initial count to a nonnegative int, rejecting non-integral values."""
@@ -102,9 +100,6 @@ class Simulation:
     For options see https://pandas.pydata.org/docs/reference/api/pandas.to_timedelta.html
     """
 
-    continuous_time: bool
-    """Always True: CRNs are simulated in continuous time (kept for compatibility with batss)."""
-
     column_names: list[str]
     """Columns of :data:`Simulation.history`: the names of the species in :data:`Simulation.state_list`."""
 
@@ -120,19 +115,14 @@ class Simulation:
     seed: int | None
     """The optional integer seed used inside the Rust simulator."""
 
-    simulator_method: str
-    """``'leapex'`` (the batched algorithm) or ``'gillespie'`` (Gillespie's direct method, one reaction at a time)."""
-
     def __init__(
         self,
         init_config: dict[Specie, int],
-        rule: Iterable[Reaction],
+        rxns: Iterable[Reaction],
         *,
         seed: int | None = None,
         volume: float | None = None,
-        continuous_time: bool | None = None,
         time_units: str | None = None,
-        simulator_method: str = "leapex",
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
@@ -145,7 +135,7 @@ class Simulation:
             init_config: The starting configuration, as a dictionary mapping species to
                 (nonnegative integer) counts.
 
-            rule: The reactions of the CRN, as an iterable of :class:`leapex.crn.Reaction` objects
+            rxns: The reactions of the CRN, as an iterable of :class:`leapex.crn.Reaction` objects
                 (built with :func:`leapex.crn.species` and the ``>>``, ``|``, ``.k``, ``.r`` notation).
 
             seed: An optional integer seed for all pseudorandom number generation. With a seed,
@@ -155,16 +145,8 @@ class Simulation:
                 ``volume ** (o - 1)``. Defaults to None, meaning the total initial count ``n``,
                 which keeps the time scale independent of the population size.
 
-            continuous_time: Must be None or True; CRNs are simulated in continuous time.
-                (Accepted for compatibility with batss.)
-
             time_units: An optional string given the units that time is in. Defaults to None.
                 This must be a valid string to pass as unit to pandas.to_timedelta.
-
-            simulator_method: ``'leapex'`` (default; ``'crn'`` is accepted as a synonym for
-                compatibility with batss) for the batched algorithm, or ``'gillespie'`` for
-                Gillespie's direct method, which simulates one reaction at a time and is mainly
-                useful as a reference.
 
             target_exceptions: Tuning parameter of the batched algorithm (it never affects
                 correctness): the batch length ``L`` is chosen so that the expected number of
@@ -186,41 +168,33 @@ class Simulation:
         cannot change the configuration, so they are not simulated (and not counted in
         :data:`Simulation.stats`).
         """
-        if continuous_time is False:
-            raise ValueError("leapex simulates CRNs in continuous time only; continuous_time must be None or True")
-        method = simulator_method.lower()
-        if method not in SIMULATOR_METHODS:
-            raise ValueError(f"simulator_method must be one of {SIMULATOR_METHODS}, got {simulator_method!r}")
-        self.simulator_method = "leapex" if method == "crn" else method
-
-        rule_list = list(rule) if not isinstance(rule, (dict, str)) and not callable(rule) else None
-        if rule_list is None or not all(isinstance(rxn, Reaction) for rxn in rule_list):
+        rxn_list = list(rxns) if not isinstance(rxns, (dict, str)) and not callable(rxns) else None
+        if rxn_list is None or not all(isinstance(rxn, Reaction) for rxn in rxn_list):
             raise TypeError(
-                "rule must be an iterable of Reaction objects (leapex simulates CRNs; the population-protocol "
+                "rxns must be an iterable of Reaction objects (leapex simulates CRNs; the population-protocol "
                 "rule formats of batss's old simulators are not supported)"
             )
-        if len(rule_list) == 0:
-            raise ValueError("rule must contain at least one reaction")
+        if len(rxn_list) == 0:
+            raise ValueError("rxns must contain at least one reaction")
         # A private copy: Reaction objects are mutable (.k() and .r() change them in place), and the
         # simulator is rebuilt from these when a Simulation is unpickled or copied.
-        rule_list = copy.deepcopy(rule_list)
+        rxn_list = copy.deepcopy(rxn_list)
 
         species_set: set[Specie] = set()
-        for rxn in rule_list:
+        for rxn in rxn_list:
             species_set.update(rxn.reactants.species)
             species_set.update(rxn.products.species)
         for sp in init_config.keys():
             if sp not in species_set:
-                raise ValueError(f'species "{sp}" in init_config not found in the reactions: {rule_list}')
+                raise ValueError(f'species "{sp}" in init_config not found in the reactions: {rxn_list}')
 
         self.seed = seed
         self.rng = np.random.default_rng(seed)
         self.time_units = time_units
-        self.continuous_time = True
         self.state_list = natsorted(species_set, key=lambda x: repr(x))
         self.state_dict = {state: i for i, state in enumerate(self.state_list)}
         self.column_names = [str(s) for s in self.state_list]
-        self._crn = CRN(reactions=rule_list, species=self.state_list)
+        self._crn = CRN(reactions=rxn_list, species=self.state_list)
 
         init_array = self.array_from_dict(init_config)
         self.n = int(init_array.sum())
@@ -259,7 +233,6 @@ class Simulation:
             [int(c) for c in config],
             reactions,
             seed=self.seed,
-            method=self.simulator_method,
             **self._simulator_options,
         )
         if time != 0.0:
@@ -515,7 +488,7 @@ class Simulation:
         df = pd.DataFrame(data=np.array(configs, dtype=np.int64).reshape(len(configs), len(self.state_list)),
                           index=index, columns=self.column_names)
         if self.time_units is None:
-            df.index.name = "time (continuous units)"
+            df.index.name = "time"
         else:
             df.index.name = f"time ({self.time_units})"
         return df
@@ -644,7 +617,7 @@ class Simulation:
 
 
 def time_trials(
-    rule: Iterable[Reaction],
+    rxns: Iterable[Reaction],
     ns: list[int],
     initial_conditions: Callable[[int], InitialCondition] | list[InitialCondition],
     convergence_condition: ConvergenceDetector | None = None,
@@ -656,7 +629,7 @@ def time_trials(
     """Gathers data about the convergence time of a CRN.
 
     Args:
-        rule: The reactions used to generate the :class:`Simulation` object.
+        rxns: The reactions used to generate the :class:`Simulation` object.
         ns: A list of population sizes n to sample from.
             This should be in increasing order.
         initial_conditions: An initial condition is a dict mapping species to counts.
@@ -689,9 +662,9 @@ def time_trials(
     end_time = perf_counter() + max_wallclock_time
     if callable(initial_conditions):
         initial_conditions = [initial_conditions(n) for n in ns]
-    rule = list(rule)
+    rxns = list(rxns)
     for i in tqdm(range(len(ns))):
-        sim = Simulation(initial_conditions[i], rule, **kwargs)
+        sim = Simulation(initial_conditions[i], rxns, **kwargs)
         t = perf_counter()
         time_limit = t + (end_time - t) / (len(ns) - i)
         j = 0

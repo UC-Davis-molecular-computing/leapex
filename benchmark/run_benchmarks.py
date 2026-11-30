@@ -71,7 +71,7 @@ def main() -> None:
     """Parse the command line, run the requested benchmarks, and write the plot and speedup table."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--crn", action="append", choices=list(SPEC_BY_NAME), help="CRN(s) to benchmark (default all)")
-    parser.add_argument("--backend", action="append", choices=list(BACKENDS) + ["leapex-gillespie"])
+    parser.add_argument("--backend", action="append", choices=list(BACKENDS))
     parser.add_argument("--min-exponent", type=int, default=2)
     parser.add_argument("--max-exponent", type=int, default=10)
     parser.add_argument("--max-seconds", type=float, default=30.0)

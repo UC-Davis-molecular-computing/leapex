@@ -10,7 +10,7 @@
 //! - [`crn`]: reactions, propensities, bounds, cancellation-free propensity differences.
 //! - [`binomial`]: BINV/BTPE binomial variates, accurate for huge `n`.
 //! - [`sampling`]: geometric/gamma/multinomial/categorical variates.
-//! - [`simulator`]: the batched algorithm and a reference Gillespie direct method.
+//! - [`simulator`]: the batched algorithm.
 //! - `python` (feature `python`): pyo3 bindings for the `leapex` Python package.
 
 pub mod binomial;

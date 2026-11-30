@@ -115,8 +115,8 @@ code written for batss typically runs unchanged with `from leapex import ...`.
 * `sim.run(t)` always advances exactly `t` time units, even if the configuration becomes silent
   (it then stays as it is); `sim.run()` stops at the time of the last reaction.
 * There are no passive reactions, so there is no `active_fractions`; `sim.stats` reports leapex's own
-  counters instead. `simulator_method` may be `'leapex'` (default; `'crn'` is a synonym) or
-  `'gillespie'` (Gillespie's direct method, one reaction at a time, mainly as a reference).
+  counters instead. There is no `simulator_method` or `continuous_time` option: leapex always uses
+  its own algorithm, in continuous time.
 * `sample_future_configuration` leaves the simulation's configuration unchanged, and
   `sample_silence_time` is implemented.
 * Some CRNs that batss cannot simulate work fine, e.g. $2A \to \emptyset$.

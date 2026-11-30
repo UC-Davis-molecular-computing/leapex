@@ -19,7 +19,6 @@ class LeapexSimulator:
         init_config: list[int],
         reactions: list[tuple[list[int], list[int], float]],
         seed: int | None = None,
-        method: str = "leapex",
         target_exceptions: float = 1.0,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
@@ -67,8 +66,6 @@ class LeapexSimulator:
     def num_species(self) -> int: ...
     @property
     def num_reactions(self) -> int: ...
-    method: str
-    """``'leapex'`` or ``'gillespie'``."""
     target_exceptions: float
     """Target for ``L * delta``, the expected number of exceptional clock rings per batch."""
     max_batch_length: int

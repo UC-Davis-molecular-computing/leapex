@@ -297,7 +297,7 @@ FAMILIES: list[Family] = [
 
 FAMILY_BY_KEY = {family.key: family for family in FAMILIES}
 
-ALL_BACKENDS = (*BACKENDS, "leapex-gillespie")
+ALL_BACKENDS = BACKENDS
 
 
 # --- parameter sweeps -----------------------------------------------------------------------------
@@ -419,9 +419,8 @@ def final_counts(backend: str, spec: CRNSpec, n: int, runs: int, seed: int = 1) 
         return out
     if backend == "batss":
         sim = batss_simulation(spec, n, seed)
-    elif backend in ("leapex", "leapex-gillespie"):
-        method = "gillespie" if backend == "leapex-gillespie" else "leapex"
-        sim = leapex_simulation(spec, n, seed, simulator_method=method)
+    elif backend == "leapex":
+        sim = leapex_simulation(spec, n, seed)
     else:
         raise ValueError(f"unknown backend {backend!r}")
     out = []

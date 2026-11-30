@@ -12,8 +12,7 @@ branch of the batch algorithm:
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
   exceptional ring, mostly resolved through dummies and Gillespie steps),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
-* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch),
-* Gillespie's direct method (the reference implementation in the same Rust core).
+* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch).
 
 All batches that straddle the observation time exercise the exact stopping rule. Each setting also
 asserts the work counters it is meant to exercise, so coverage cannot silently disappear. (At the small
@@ -55,7 +54,6 @@ SETTINGS: list[tuple[str, dict[str, Any]]] = [
     ("L=10000", {"batch_length": 10_000}),
     ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
     ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
-    ("gillespie", {"simulator_method": "gillespie"}),
 ]
 
 # Work counters each setting must have exercised (checked after sampling).
@@ -65,7 +63,6 @@ EXPECTED_COUNTERS: dict[str, Callable[[dict[str, int]], bool]] = {
     "L=9": lambda st: st["batches"] > 0 and st["dummies"] > 0 and st["direct_steps"] == 0,
     "L=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
     "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
-    "gillespie": lambda st: st["batches"] == 0 and st["gillespie_steps"] > 0,
 }
 
 

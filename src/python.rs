@@ -8,7 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crn::ReactionSpec;
-use crate::simulator::{Method, Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD};
+use crate::simulator::{Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD};
 
 /// Batches/steps run between checks for Ctrl-C and the wall-clock limit.
 const CHUNK_STEPS: u64 = 4096;
@@ -52,7 +52,6 @@ impl LeapexSimulator {
         init_config,
         reactions,
         seed=None,
-        method="leapex",
         target_exceptions=1.0,
         max_batch_length=None,
         batch_length=None,
@@ -63,20 +62,18 @@ impl LeapexSimulator {
         init_config: Vec<u64>,
         reactions: Vec<ReactionSpec>,
         seed: Option<u64>,
-        method: &str,
         target_exceptions: f64,
         max_batch_length: Option<u64>,
         batch_length: Option<u64>,
         direct_threshold: f64,
     ) -> PyResult<Self> {
-        let method = Method::parse(method).map_err(value_error)?;
         let mut params =
             Params { target_exceptions, fixed_batch_length: batch_length, direct_threshold, ..Params::default() };
         if let Some(max_l) = max_batch_length {
             params.max_batch_length = max_l;
         }
         let num_species = init_config.len();
-        let inner = Simulator::new(num_species, &reactions, init_config, seed, method, params).map_err(value_error)?;
+        let inner = Simulator::new(num_species, &reactions, init_config, seed, params).map_err(value_error)?;
         Ok(LeapexSimulator { inner })
     }
 
@@ -201,18 +198,6 @@ impl LeapexSimulator {
     #[getter]
     fn num_reactions(&self) -> usize {
         self.inner.crn.num_reactions()
-    }
-
-    /// ``'leapex'`` or ``'gillespie'``.
-    #[getter]
-    fn method(&self) -> &'static str {
-        self.inner.method.name()
-    }
-
-    #[setter]
-    fn set_method(&mut self, method: &str) -> PyResult<()> {
-        self.inner.method = Method::parse(method).map_err(value_error)?;
-        Ok(())
     }
 
     /// Target for ``L * delta``, the expected number of exceptional clock rings per batch.
@@ -340,8 +325,7 @@ impl LeapexSimulator {
 
     fn __repr__(&self) -> String {
         format!(
-            "LeapexSimulator(method={:?}, species={}, reactions={}, time={}, n={})",
-            self.inner.method.name(),
+            "LeapexSimulator(species={}, reactions={}, time={}, n={})",
             self.inner.crn.num_species,
             self.inner.crn.num_reactions(),
             self.inner.time,
