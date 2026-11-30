@@ -75,6 +75,7 @@ def sample_configs(sim: Simulation, t: float, num_samples: int) -> np.ndarray:
 
 
 class ExactnessTestCase(unittest.TestCase):
+    """Base class: checks sampled configurations against an exact distribution under every setting."""
     def check(
         self,
         name: str,
@@ -108,12 +109,14 @@ class ExactnessTestCase(unittest.TestCase):
 
 
 class TestClosedForms(ExactnessTestCase):
+    """CRNs whose distribution at time t has a closed form."""
     def test_decay(self) -> None:
         """A -> 0 at rate k: A(t) ~ Binomial(n, exp(-k t))."""
         (a,) = species("A")
         n, k, t = 60, 1.3, 0.4
 
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [(a >> None).k(k)], **kw)
 
         sim = make()
@@ -126,6 +129,7 @@ class TestClosedForms(ExactnessTestCase):
         p = (k2 + k1 * math.exp(-(k1 + k2) * t)) / (k1 + k2)
 
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [(a | b).k(k1).r(k2)], **kw)
 
         sim = make()
@@ -142,6 +146,7 @@ class TestClosedForms(ExactnessTestCase):
         samples = 5000
 
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [a >> None], **kw)
 
         settings = [("default", {}), ("batches only", {"direct_threshold": 0})]
@@ -163,6 +168,7 @@ class TestClosedForms(ExactnessTestCase):
         mean = k * volume / mu * (1 - math.exp(-mu * t))
 
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: 0}, [(None >> a).k(k), (a >> None).k(mu)], volume=volume, **kw)
 
         self.check("birth-death", make, t, poisson_pmf(mean, 200), lambda r: int(r[0]))
@@ -174,6 +180,7 @@ class TestClosedForms(ExactnessTestCase):
         mean = k * volume / mu * (1 - math.exp(-mu * t))
 
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: 0}, [(None >> a).k(k), (a >> None).k(mu)], volume=volume, **kw)
 
         # one reaction at a time is slow here (~1e4 reactions per sample), so only batched settings
@@ -186,6 +193,7 @@ class TestClosedForms(ExactnessTestCase):
 
 
 class TestCME(ExactnessTestCase):
+    """Small CRNs checked against the CME solved numerically."""
     def cme_check(
         self,
         name: str,
@@ -196,7 +204,9 @@ class TestCME(ExactnessTestCase):
         max_count: int | None = None,
         **check_kwargs: Any,
     ) -> list[dict[str, int]]:
+        """Solve the CME for ``rxns`` from ``init`` and :meth:`check` every setting against it."""
         def make(**kw: Any) -> Simulation:
+            """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation(init, rxns, volume=volume, **kw)
 
         sim = make()
@@ -213,6 +223,7 @@ class TestCME(ExactnessTestCase):
         self.assertGreater(stats[labels.index("target=0.05")]["bound_recomputations"], SAMPLES)
 
     def test_bimolecular_reversible(self) -> None:
+        """A + B <-> C from A = 30, B = 20."""
         a, b, c = species("A B C")
         self.cme_check("A+B<->C", [(a + b | c).k(1.5).r(0.8)], {a: 30, b: 20}, 0.7)
 
@@ -259,6 +270,7 @@ class TestExactStoppingTimes(unittest.TestCase):
     information (the time of the next clock ring), which is only correct if the stopping rule is exact."""
 
     def test_many_stops_dimerization(self) -> None:
+        """2M <-> D, sampled by running to time t in 25 equal steps."""
         m, d = species("M D")
         rxns = [(2 * m | d).k(1).r(1)]
         t, stops, samples = 0.5, 25, 20_000
@@ -305,6 +317,7 @@ class TestAgainstRebop(unittest.TestCase):
     """leapex and rebop (an independent Gillespie implementation) agree on a nonlinear open CRN."""
 
     def test_lotka_volterra_means(self) -> None:
+        """Final R and F counts agree in distribution (two-sample KS test)."""
         try:
             import rebop  # type: ignore
         except ImportError:

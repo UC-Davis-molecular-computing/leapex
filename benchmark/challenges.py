@@ -21,12 +21,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
 
 from benchmarking import (
     BACKENDS,
     DATA_DIR,
     STYLE,
+    CRNDefinition,
     CRNSpec,
     _write_json,
     batss_simulation,
@@ -41,11 +42,17 @@ from benchmarking import (
     stats_path,
 )
 
+if TYPE_CHECKING:
+    import pandas as pd
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
 CHALLENGE_DATA_DIR = DATA_DIR / "challenges"
 SWEEP_DATA_DIR = CHALLENGE_DATA_DIR / "sweeps"
 DEFAULT_SWEEP_N = 10**6
 
-Build = Callable[[ModuleType, int], tuple[list[Any], dict[Any, int]]]
+Build = Callable[[ModuleType, int], CRNDefinition]
+"""A ``CRNSpec.build`` function: (package module, n) -> (reactions, initial counts)."""
 
 
 # --- the CRN families -----------------------------------------------------------------------------
@@ -69,7 +76,8 @@ def _stiff_dimerization(stiffness: float) -> Build:
     reactions per unit time do. stiffness = 1 is the published problem; stiffness = 0.001 is not stiff.
     """
 
-    def build(pkg: ModuleType, n: int):
+    def build(pkg: ModuleType, n: int) -> CRNDefinition:
+        """The stiff dimerization at size ``n``, with x(0) on the slow manifold."""
         s1, s2, s3 = pkg.species("S1 S2 S3")
         rxns = [
             (s1 >> None).k(1),
@@ -94,7 +102,8 @@ def _telegraph(gene_copies: int) -> Build:
     time. All reactions are unimolecular, so the volume plays no role.
     """
 
-    def build(pkg: ModuleType, n: int):
+    def build(pkg: ModuleType, n: int) -> CRNDefinition:
+        """The telegraph model at size ``n``, with half the gene copies on and n mRNAs."""
         g_off, g_on, m = pkg.species("Goff Gon M")
         rxns = [
             (g_off >> g_on).k(1),
@@ -117,7 +126,8 @@ def _lattice_diffusion(voxels: int) -> Build:
     González-Segredo & Sbalzarini (2009).
     """
 
-    def build(pkg: ModuleType, n: int):
+    def build(pkg: ModuleType, n: int) -> CRNDefinition:
+        """The lattice with n molecules spread as evenly as possible over the voxels."""
         xs = pkg.species(" ".join(f"X{i}" for i in range(voxels)))
         rxns = []
         for left, right in zip(xs, xs[1:]):
@@ -139,10 +149,12 @@ def _colloidal_aggregation(sizes: int) -> Build:
     are populated; the others are empty most of the time but can be produced.
     """
 
-    def build(pkg: ModuleType, n: int):
+    def build(pkg: ModuleType, n: int) -> CRNDefinition:
+        """The aggregation network starting from n monomers."""
         s = pkg.species(" ".join(f"S{k}" for k in range(1, sizes + 1)))  # s[k - 1] is S_k
 
-        def pair(i: int, j: int):
+        def pair(i: int, j: int) -> Any:
+            """The reactant/product expression S_i + S_j (2 S_i if i == j)."""
             return 2 * s[i - 1] if i == j else s[i - 1] + s[j - 1]
 
         rxns = []
@@ -157,7 +169,7 @@ def _colloidal_aggregation(sizes: int) -> Build:
     return build
 
 
-def _schlogl(pkg: ModuleType, n: int):
+def _schlogl(pkg: ModuleType, n: int) -> CRNDefinition:
     """Schlögl's bistable model (Schlögl 1972) with its commonly used parameters: c = (3e-7, 1e-4,
     1e-3, 3.5), buffered N_A = 1e5 and N_B = 2e5, propensities (c1/2) N_A x(x-1), (c2/6) x(x-1)(x-2),
     c3 N_B and c4 x, and x(0) = 250, the unstable state between the stable states near 85 and 565.
@@ -181,6 +193,8 @@ def _schlogl(pkg: ModuleType, n: int):
 
 @dataclass(frozen=True)
 class Family:
+    """A family of challenge CRNs with one parameter that sets how hard it is, and how to benchmark it."""
+
     key: str
     """Name on the command line."""
 
@@ -194,12 +208,17 @@ class Family:
     """Parameter value -> ``CRNSpec.build``."""
 
     end_time: float
+    """Simulated end time of the runtime benchmark."""
+
     trajectory_end_time: float
+    """End time used for trajectory plots."""
 
     symbol: str = ""
     """Symbol of the parameter in spec names (empty for a CRN without a parameter)."""
 
     param_label: str = ""
+    """Axis label of the parameter in sweep plots."""
+
     default: float = 0
     """Parameter value used for run time vs n."""
 
@@ -370,6 +389,7 @@ def leapex_work(stats: dict) -> dict[str, float]:
 
 
 def _load_stats(spec: CRNSpec, data_dir: Path) -> dict[int, dict]:
+    """Cached leapex work counters of ``spec`` as {n: stats} (empty if none are cached)."""
     path = stats_path(spec, data_dir)
     if not path.exists():
         return {}
@@ -480,7 +500,7 @@ def smoke(backends: list[str], log: Callable[[str], None] = print) -> Path:
 # --- plots and tables -----------------------------------------------------------------------------
 
 
-def plot_reactions_per_batch(specs: Iterable[CRNSpec], ax, data_dir: Path = CHALLENGE_DATA_DIR):
+def plot_reactions_per_batch(specs: Iterable[CRNSpec], ax: Axes, data_dir: Path = CHALLENGE_DATA_DIR) -> Axes:
     """leapex's reactions per batch vs n (runs with at least 10 batches)."""
     import numpy as np
 
@@ -499,7 +519,9 @@ def plot_reactions_per_batch(specs: Iterable[CRNSpec], ax, data_dir: Path = CHAL
     return ax
 
 
-def plot_challenge_runtimes(path: Path | None = None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALLENGE_DATA_DIR):
+def plot_challenge_runtimes(
+    path: Path | None = None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALLENGE_DATA_DIR
+) -> Figure:
     """Run time vs n of each family's default member, plus leapex's reactions per batch."""
     import matplotlib.pyplot as plt
 
@@ -513,7 +535,13 @@ def plot_challenge_runtimes(path: Path | None = None, backends: Iterable[str] = 
     return fig
 
 
-def plot_sweep(family: Family, n: int, ax=None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = SWEEP_DATA_DIR):
+def plot_sweep(
+    family: Family,
+    n: int,
+    ax: Axes | None = None,
+    backends: Iterable[str] = ALL_BACKENDS,
+    data_dir: Path = SWEEP_DATA_DIR,
+) -> Axes:
     """Run time of each member of ``family`` at ``n``."""
     import matplotlib.pyplot as plt
 
@@ -532,7 +560,7 @@ def plot_sweep(family: Family, n: int, ax=None, backends: Iterable[str] = ALL_BA
     return ax
 
 
-def plot_sweep_work(family: Family, n: int, ax, data_dir: Path = SWEEP_DATA_DIR):
+def plot_sweep_work(family: Family, n: int, ax: Axes, data_dir: Path = SWEEP_DATA_DIR) -> Axes:
     """leapex's reactions per batch and Gillespie-step fraction for each member of ``family`` at ``n``."""
     values, per_batch, fraction = [], [], []
     for value in family.sweep_values:
@@ -557,7 +585,11 @@ def plot_sweep_work(family: Family, n: int, ax, data_dir: Path = SWEEP_DATA_DIR)
     return ax
 
 
-def plot_all_sweeps(n: int, path: Path | None = None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = SWEEP_DATA_DIR):
+def plot_all_sweeps(
+    n: int, path: Path | None = None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = SWEEP_DATA_DIR
+) -> Figure:
+    """Grid of sweep plots at ``n``: run times (top row) and leapex's work (bottom row) for each family
+    with a sweep, saved to ``path`` if given."""
     import matplotlib.pyplot as plt
 
     families = [f for f in FAMILIES if f.sweep_values]
@@ -572,6 +604,8 @@ def plot_all_sweeps(n: int, path: Path | None = None, backends: Iterable[str] = 
 
 
 def _times_row(row: dict[str, Any], runtimes: dict[str, float | None], stats: dict | None) -> dict[str, Any]:
+    """Add to ``row`` each backend's run time (NaN if missing), leapex's speedups over batss and rebop,
+    and leapex's work from ``stats``; return ``row``."""
     for backend, seconds in runtimes.items():
         row[f"{backend} (s)"] = math.nan if seconds is None else seconds
     for other in ("batss", "rebop"):
@@ -584,7 +618,7 @@ def _times_row(row: dict[str, Any], runtimes: dict[str, float | None], stats: di
     return row
 
 
-def runtime_table(backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALLENGE_DATA_DIR):
+def runtime_table(backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALLENGE_DATA_DIR) -> pd.DataFrame:
     """DataFrame of run time vs n for each family's default member, with leapex's speedups and work."""
     import pandas as pd
 
@@ -599,7 +633,7 @@ def runtime_table(backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALL
     return pd.DataFrame(rows)
 
 
-def sweep_table(n: int, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = SWEEP_DATA_DIR):
+def sweep_table(n: int, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = SWEEP_DATA_DIR) -> pd.DataFrame:
     """DataFrame of the sweeps at ``n``: run times, leapex's speedups and work, per parameter value."""
     import pandas as pd
 
@@ -616,7 +650,8 @@ def sweep_table(n: int, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path =
     return pd.DataFrame(rows)
 
 
-def _markdown(table) -> str:
+def _markdown(table: pd.DataFrame) -> str:
+    """``table`` as a Markdown table, without its all-NaN columns (or "(no data)" if it is empty)."""
     table = table.dropna(axis=1, how="all")  # backends that were not measured
     return table.to_markdown(index=False, floatfmt=".4g") if len(table) else "(no data)"
 

@@ -23,17 +23,30 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
+
+if TYPE_CHECKING:
+    import batss
+    import leapex
+    import pandas as pd
+    import rebop
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+
+CRNDefinition = tuple[list[Any], dict[Any, int]]
+"""A CRN as (reactions, initial counts), built with either ``leapex`` or ``batss``."""
 
 
 @dataclass
 class CRNSpec:
+    """A benchmark CRN: how to build it at a given size, and how long to simulate it."""
+
     name: str
     """Name used in plots and cache filenames."""
 
-    build: Callable[[ModuleType, int], tuple[list[Any], dict[Any, int]]]
+    build: Callable[[ModuleType, int], CRNDefinition]
     """Given the package module (``leapex`` or ``batss``) and the size ``n``, return (reactions,
     initial counts). Simulations use ``volume=n``; a CRN whose rate constants must change with ``n``
     (e.g. so that a single gene copy drives a flux proportional to ``n``) can set them from ``n``."""
@@ -45,17 +58,21 @@ class CRNSpec:
     """End time used for trajectory plots."""
 
 
-def _dimerization(pkg: ModuleType, n: int):
+def _dimerization(pkg: ModuleType, n: int) -> CRNDefinition:
+    """Reversible dimerization M + M <-> D, starting from n monomers."""
     m, d = pkg.species("M D")
     return [(m + m >> d).k(1), (d >> m + m).k(1)], {m: n}
 
 
-def _lotka_volterra(pkg: ModuleType, n: int):
+def _lotka_volterra(pkg: ModuleType, n: int) -> CRNDefinition:
+    """Lotka-Volterra predator-prey oscillator, starting from n molecules split evenly between prey R
+    and predators F."""
     r, f = pkg.species("R F")
     return [(r + f >> 2 * f).k(1), (r >> 2 * r).k(1), (f >> None).k(1)], {r: n // 2, f: n - n // 2}
 
 
-def _rossler(pkg: ModuleType, n: int):
+def _rossler(pkg: ModuleType, n: int) -> CRNDefinition:
+    """Rössler-Willamowski chaotic oscillator, starting from n // 3 molecules of each species."""
     y1, y2, y3 = pkg.species("X1 X2 X3")
     rxns = [
         (y1 >> 2 * y1).k(30),
@@ -69,7 +86,9 @@ def _rossler(pkg: ModuleType, n: int):
     return rxns, {y1: n // 3, y2: n // 3, y3: n // 3}
 
 
-def _oregonator(pkg: ModuleType, n: int):
+def _oregonator(pkg: ModuleType, n: int) -> CRNDefinition:
+    """Oregonator model of the Belousov-Zhabotinsky oscillator, with initial counts proportional to
+    n."""
     x1, x2, x3 = pkg.species("X1 X2 X3")
     rxns = [
         (x2 >> x1).k(0.0871),
@@ -82,7 +101,9 @@ def _oregonator(pkg: ModuleType, n: int):
     return rxns, {x1: int(0.0029 * n), x2: int(0.5358 * n), x3: int(0.0034 * n)}
 
 
-def _brusselator(pkg: ModuleType, n: int):
+def _brusselator(pkg: ModuleType, n: int) -> CRNDefinition:
+    """Brusselator oscillator with an order-3 autocatalytic step, with initial counts proportional to
+    n."""
     a, b, x, y = pkg.species("A B X Y")
     rxns = [(a >> a + x).k(1), (2 * x + y >> 3 * x).k(1), (b + x >> b + y).k(1), (x >> None).k(1)]
     return rxns, {a: n, b: 3 * n, x: n, y: n}
@@ -104,21 +125,24 @@ BACKENDS = ("leapex", "batss", "rebop")
 # --- simulators ---------------------------------------------------------------------------------
 
 
-def leapex_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any):
+def leapex_simulation(spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> leapex.Simulation:
+    """leapex simulation of ``spec`` at size ``n`` with ``volume=n``; ``kwargs`` go to
+    ``leapex.Simulation``."""
     import leapex
 
     rxns, init = spec.build(leapex, n)
     return leapex.Simulation(init, rxns, seed=seed, volume=n, **kwargs)
 
 
-def batss_simulation(spec: CRNSpec, n: int, seed: int = 1):
+def batss_simulation(spec: CRNSpec, n: int, seed: int = 1) -> batss.Simulation:
+    """batss continuous-time CRN simulation of ``spec`` at size ``n`` with ``volume=n``."""
     import batss
 
     rxns, init = spec.build(batss, n)
     return batss.Simulation(init, rxns, simulator_method="crn", continuous_time=True, seed=seed, volume=n)
 
 
-def rebop_model(spec: CRNSpec, n: int):
+def rebop_model(spec: CRNSpec, n: int) -> tuple[rebop.Gillespie, dict[str, int]]:
     """rebop Gillespie object and initial condition, with rates scaled exactly as in batss's benchmark."""
     import leapex
     import rebop
@@ -172,6 +196,7 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
     core_seed = np.random.default_rng(seed).integers(np.iinfo(np.uint64).max, dtype=np.uint64)
 
     def run() -> None:
+        """Run rebop's core once from ``init`` to ``end``."""
         core.set_init(init)
         core.run(end, 1, params={}, seed=core_seed, sparse=sparse, var_names=None)
 
@@ -214,14 +239,17 @@ def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: An
 
 
 def runtime_path(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> Path:
+    """Path of the JSON file caching ``backend``'s run times on ``spec``."""
     return data_dir / f"{spec.name}_runtime_{backend}_t{spec.end_time}.json"
 
 
 def stats_path(spec: CRNSpec, data_dir: Path = DATA_DIR) -> Path:
+    """Path of the JSON file caching leapex's work counters on ``spec``, keyed by n."""
     return data_dir / f"{spec.name}_stats_leapex_t{spec.end_time}.json"
 
 
 def load_runtimes(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> dict[int, float]:
+    """Cached run times of ``backend`` on ``spec`` as {n: seconds} (empty if none are cached)."""
     path = runtime_path(spec, backend, data_dir)
     if not path.exists():
         return {}
@@ -229,6 +257,7 @@ def load_runtimes(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> dic
 
 
 def _write_json(path: Path, payload: Any) -> None:
+    """Atomically write ``payload`` as JSON to ``path`` (via a temporary file), creating its directory."""
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, indent=1)
     tmp = path.with_name(path.name + ".tmp")
@@ -348,7 +377,11 @@ STYLE = {
 }
 
 
-def plot_runtimes(spec: CRNSpec, ax=None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR):
+def plot_runtimes(
+    spec: CRNSpec, ax: Axes | None = None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR
+) -> Axes:
+    """Log-log plot of each backend's cached run time on ``spec`` against n, on ``ax`` (or a new
+    figure)."""
     import matplotlib.pyplot as plt
 
     if ax is None:
@@ -367,7 +400,10 @@ def plot_runtimes(spec: CRNSpec, ax=None, backends: Iterable[str] = BACKENDS, da
     return ax
 
 
-def plot_all_runtimes(path: Path | None = None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR):
+def plot_all_runtimes(
+    path: Path | None = None, backends: Iterable[str] = BACKENDS, data_dir: Path = DATA_DIR
+) -> Figure:
+    """Grid of run-time plots, one per benchmark CRN, saved to ``path`` if given."""
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(2, 3, figsize=(15, 9))
@@ -380,7 +416,7 @@ def plot_all_runtimes(path: Path | None = None, backends: Iterable[str] = BACKEN
     return fig
 
 
-def speedup_table(data_dir: Path = DATA_DIR):
+def speedup_table(data_dir: Path = DATA_DIR) -> pd.DataFrame:
     """DataFrame of run times and leapex's speedup over batss and rebop, per CRN and n."""
     import pandas as pd
 

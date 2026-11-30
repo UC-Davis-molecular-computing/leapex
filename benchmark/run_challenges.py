@@ -51,6 +51,8 @@ def installed(backends: list[str]) -> list[str]:
 
 
 def main() -> None:
+    """Parse the command line, then check the backends, run a smoke test, or run the requested benchmarks
+    and write their plots and tables."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--crn", action="append", choices=list(FAMILY_BY_KEY), help="CRN family (default all)")
     parser.add_argument("--backend", action="append", choices=list(ALL_BACKENDS), help="default: leapex, batss, rebop")

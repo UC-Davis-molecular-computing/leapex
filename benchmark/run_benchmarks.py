@@ -48,6 +48,7 @@ def cpu_name() -> str:
 
 
 def write_machine_info(data_dir: Path = DATA_DIR) -> None:
+    """Record the platform, CPU, and package versions in ``data_dir/machine.txt``."""
     import importlib.metadata
     import os
     import platform
@@ -67,6 +68,7 @@ def write_machine_info(data_dir: Path = DATA_DIR) -> None:
 
 
 def main() -> None:
+    """Parse the command line, run the requested benchmarks, and write the plot and speedup table."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--crn", action="append", choices=list(SPEC_BY_NAME), help="CRN(s) to benchmark (default all)")
     parser.add_argument("--backend", action="append", choices=list(BACKENDS) + ["leapex-gillespie"])

@@ -13,10 +13,12 @@ cells: list[tuple[str, str]] = []
 
 
 def md(text: str) -> None:
+    """Append a markdown cell to the notebook."""
     cells.append(("markdown", text.strip("\n")))
 
 
 def code(text: str) -> None:
+    """Append a code cell to the notebook."""
     cells.append(("code", text.strip("\n")))
 
 

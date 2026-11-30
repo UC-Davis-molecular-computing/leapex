@@ -364,6 +364,7 @@ class Simulation:
         history_compensation = 0.0
 
         def get_next_history_time() -> float:
+            """Advance the compensated running sum of history intervals and return the next history time."""
             nonlocal history_sum, history_compensation
             length = history_interval(self.time) if callable(history_interval) else history_interval
             if not length > 0:
@@ -379,6 +380,7 @@ class Simulation:
         next_history_time = get_next_history_time()
 
         def get_next_time() -> float:
+            """Next time to run until: the next history time, stop-condition check, or end time, whichever is first."""
             # The next time the simulator will run until: the next history time, the next check of
             # the stop condition, or the end time, whichever comes first.
             t = min(next_history_time, self.time + stopping_interval)
@@ -508,6 +510,7 @@ class Simulation:
         return np.array(self.simulator.config, dtype=np.int64)
 
     def _history_frame(self, configs: list[npt.NDArray[np.int64]], times: list[float]) -> pd.DataFrame:
+        """DataFrame with one row per configuration in ``configs``, indexed by ``times`` in the time units."""
         index = pd.Index(self.times_in_units(times))
         df = pd.DataFrame(data=np.array(configs, dtype=np.int64).reshape(len(configs), len(self.state_list)),
                           index=index, columns=self.column_names)

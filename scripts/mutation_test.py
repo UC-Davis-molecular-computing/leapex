@@ -22,6 +22,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -125,12 +126,17 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
 ]
 
 
-def run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    """Run ``cmd``, capturing its output as UTF-8 text; ``kwargs`` are passed to :func:`subprocess.run`."""
     # maturin prints emoji; decode as UTF-8 rather than the Windows console code page
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kwargs)
 
 
 def build_mutant(name: str, file: str, old: str, new: str, scratch: Path, target_dir: Path) -> Path:
+    """
+    Copy the repo to ``scratch/name``, replace ``old`` with ``new`` in ``file``, build a wheel,
+    and return the directory the wheel was extracted to.
+    """
     work = scratch / name
     if work.exists():
         shutil.rmtree(work)
@@ -160,6 +166,12 @@ def build_mutant(name: str, file: str, old: str, new: str, scratch: Path, target
 
 
 def test_against(site: Path, quick: bool = True) -> tuple[bool, str]:
+    """
+    Run the exactness tests against the mutant extracted at ``site``.
+
+    Returns:
+        whether the tests failed (i.e. the mutant was caught), and the last line of pytest's output
+    """
     env = dict(os.environ, PYTHONPATH=str(site))
     check = run([sys.executable, "-c", "import leapex.leapex_rust as m; print(m.__file__)"], cwd=REPO, env=env)
     if str(site) not in check.stdout:
@@ -173,6 +185,7 @@ def test_against(site: Path, quick: bool = True) -> tuple[bool, str]:
 
 
 def main() -> None:
+    """Build and test each mutant (or those named on the command line); exit nonzero if any survives."""
     args = sys.argv[1:]
     scratch = Path(args[0]) if args else Path(tempfile.gettempdir()) / "leapex-mutants"
     selected = set(args[1:])

@@ -129,16 +129,19 @@ class TimeUpdate(Snapshot):
     """
 
     def __init__(self, time_bound: float | None = None, update_time: float = 0.2) -> None:
+        """Create the progress bar, whose total is ``time_bound`` (``None`` if unbounded)."""
         super().__init__(update_time)
         self.pbar = tqdm(total=time_bound, position=0, leave=False, unit=" time simulated")
         self.start_time = 0
 
     def initialize(self) -> None:
+        """Record the simulation time at which the progress bar starts."""
         super().initialize()
         assert self.simulation is not None
         self.start_time = self.simulation.time
 
     def update(self, index: int | None = None) -> None:
+        """Advance the progress bar to the simulated time elapsed since :meth:`initialize`."""
         super().update(index)
         new_n = round(self.time - self.start_time, 3)
         self.pbar.update(new_n - self.pbar.n)

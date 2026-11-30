@@ -24,6 +24,7 @@ State = tuple[int, ...]
 
 
 def _falling(x: int, m: int) -> int:
+    """Falling factorial x (x - 1) ... (x - m + 1), or 0 if x < m."""
     out = 1
     for j in range(m):
         out *= x - j
@@ -50,6 +51,7 @@ def reactions_as_tables(
 
 
 def propensity(table: tuple[dict[int, int], np.ndarray, float], x: State) -> float:
+    """Mass-action propensity in state ``x`` of a reaction table from :func:`reactions_as_tables`."""
     reactants, _, c = table
     a = c
     for s, m in reactants.items():
@@ -166,11 +168,13 @@ def chi_square_pvalue(
 
 
 def binomial_pmf(n: int, p: float) -> dict[int, float]:
+    """Binomial(n, p) probability mass function, omitting outcomes of probability 0."""
     pmf = binom.pmf(np.arange(n + 1), n, p)
     return {k: float(pmf[k]) for k in range(n + 1) if pmf[k] > 0}
 
 
 def poisson_pmf(mean: float, cutoff: int) -> dict[int, float]:
+    """Poisson(mean) probability mass function on 0, ..., ``cutoff``."""
     out = {}
     log_p = -mean
     for k in range(cutoff + 1):

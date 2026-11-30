@@ -109,6 +109,7 @@ class Specie:
     The field is kept so that code written for batss, which filters on it, still works.)"""
 
     def __add__(self, other: Specie | Expression) -> Expression:
+        """Sum this species with another species or expression, e.g. ``a + b``."""
         if isinstance(other, Expression):
             return other + Expression([self])
         elif isinstance(other, Specie):
@@ -119,36 +120,43 @@ class Specie:
     __radd__ = __add__
 
     def __rshift__(self, other: Specie | Expression | None) -> Reaction:
+        """Irreversible reaction with this species as the reactant: ``a >> b`` (``a >> None`` has no products)."""
         if other is not None:
             return Reaction(self, other)
         else:
             return Reaction(self, Expression([]))
 
     def __rrshift__(self, other: Specie | Expression | None) -> Reaction:
+        """Irreversible reaction with this species as the product: ``b >> a`` (``None >> a`` has no reactants)."""
         if other is not None:
             return Reaction(other, self)
         else:
             return Reaction(Expression([]), self)
 
     def __or__(self, other: Specie | Expression | None) -> Reaction:
+        """Reversible reaction with this species on the left: ``a | b`` (``a | None`` has no products)."""
         return Reaction(self, Expression([]) if other is None else other, reversible=True)
 
     def __ror__(self, other: Specie | Expression | None) -> Reaction:
+        """Reversible reaction with this species on the right: ``b | a`` (``None | a`` has no reactants)."""
         return Reaction(Expression([]) if other is None else other, self, reversible=True)
 
     def __mul__(self, other: int) -> Expression:
+        """Repeat this species ``other`` times, e.g. ``a * 2`` is ``a + a``."""
         if isinstance(other, int):
             return other * Expression([self])
         else:
             raise NotImplementedError()
 
     def __rmul__(self, other: int) -> Expression:
+        """Repeat this species ``other`` times, e.g. ``2 * a`` is ``a + a``."""
         if isinstance(other, int):
             return other * Expression([self])
         else:
             raise NotImplementedError()
 
     def __str__(self) -> str:
+        """The species name."""
         return self.name
 
     # The dataclass-generated repr ("Specie(name='F', is_special_specie=False)") makes anything holding
@@ -156,16 +164,19 @@ class Specie:
     __repr__ = __str__
 
     def __lt__(self, other: object) -> bool:
+        """Order species by name."""
         if not isinstance(other, Specie):
             return NotImplemented
         return self.name < other.name
 
     def __eq__(self, other: object) -> bool:
+        """Species are equal if they have the same name and :data:`is_special_specie` flag."""
         if not isinstance(other, Specie):
             return NotImplemented
         return self.name == other.name and self.is_special_specie == other.is_special_specie
 
     def __hash__(self) -> int:
+        """Hash consistent with :meth:`__eq__`."""
         return hash((self.name, self.is_special_specie))
 
     __req__ = __eq__
@@ -184,6 +195,7 @@ class Expression:
     """ordered list of species in expression, e.g, A+A+B is [A,A,B]"""
 
     def __add__(self, other: Expression | Specie) -> Expression:
+        """Concatenate the species of this expression with another expression or species."""
         if isinstance(other, Expression):
             species_copy = list(self.species)
             species_copy.extend(other.species)
@@ -194,6 +206,7 @@ class Expression:
             raise NotImplementedError()
 
     def __rmul__(self, coeff: int) -> Expression:
+        """Repeat this expression ``coeff`` times, e.g. ``2 * (a + b)`` is ``a + b + a + b``."""
         if isinstance(coeff, int):
             species_copy = []
             for _ in range(coeff):
@@ -205,25 +218,31 @@ class Expression:
     __mul__ = __rmul__
 
     def __rshift__(self, expr: Specie | Expression | None) -> Reaction:
+        """Irreversible reaction with this expression as the reactants (``None`` means no products)."""
         if expr is not None:
             return Reaction(self, expr)
         else:
             return Reaction(self, Expression([]))
 
     def __rrshift__(self, other: Specie | Expression | None) -> Reaction:
+        """Irreversible reaction with this expression as the products (``None`` means no reactants)."""
         # `None >> 2*a` and `None >> a + b`: no reactants
         return Reaction(Expression([]) if other is None else other, self)
 
     def __or__(self, other: Specie | Expression | None) -> Reaction:
+        """Reversible reaction with this expression on the left (``None`` means no products)."""
         return Reaction(self, Expression([]) if other is None else other, reversible=True)
 
     def __ror__(self, other: Specie | Expression | None) -> Reaction:
+        """Reversible reaction with this expression on the right (``None`` means no reactants)."""
         return Reaction(Expression([]) if other is None else other, self, reversible=True)
 
     def __str__(self) -> str:
+        """The species joined by ``+``, e.g. ``A + A + B``."""
         return " + ".join(s.name for s in self.species)
 
     def __len__(self) -> int:
+        """Number of species in the expression, counting multiplicity."""
         return len(self.species)
 
     def get_species(self) -> set[Specie]:
@@ -251,6 +270,7 @@ def concentration_to_count(concentration: float, volume: float) -> int:
 
 
 class RateConstantUnits(Enum):
+    """Units in which a reaction's rate constant is given."""
     stochastic = "stochastic"
     """Stochastic (molecule-count) units: for a reaction with ``o`` reactants, (volume units)^(o-1)/s,
     e.g. L/s for a bimolecular reaction with the volume in liters. The simulated propensity is this
@@ -441,10 +461,12 @@ class Reaction:
         return self.num_products() - self.num_reactants()
 
     def __str__(self) -> str:
+        """Human-readable form, e.g. ``A + B -->(1.0) C``, showing the reverse rate if reversible."""
         rev_rate_str = f"({self.rate_constant_reverse})<" if self.reversible else ""
         return f"{self.reactants} {rev_rate_str}-->({self.rate_constant}) {self.products}"
 
     def __repr__(self) -> str:
+        """Constructor-like representation of the reaction."""
         return f"Reaction({repr(self.reactants)}, {repr(self.products)}, {self.rate_constant})"
 
     @property
@@ -553,6 +575,7 @@ class CRN:
     """The species in the CRN, ordered by the index that represents them in the simulator."""
 
     def __str__(self) -> str:
+        """List of the string forms of the CRN's reactions."""
         return str([str(rxn) for rxn in self.reactions])
 
     def irreversible_reactions(self) -> list[Reaction]:
@@ -699,6 +722,7 @@ def stochkit_format(
     root.appendChild(model)
 
     def add_text_node(parent: Any, tag: str, text: str) -> None:
+        """Append to ``parent`` a child element ``tag`` containing ``text``."""
         node = root.createElement(tag)
         parent.appendChild(node)
         node.appendChild(root.createTextNode(text))
