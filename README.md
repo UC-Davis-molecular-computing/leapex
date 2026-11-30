@@ -96,7 +96,7 @@ code written for batss typically runs unchanged with `from leapex import ...`.
   keeps the time scale independent of $n$. The propensity of e.g. $2A + B \to \cdots$ with rate constant
   $k$ is $\frac{k}{V^2} x_A(x_A-1)x_B$, where $x_A$ and $x_B$ are the counts of $A$ and $B$ (the same
   convention as batss and rebop).
-* **`Simulation(init_config, reactions, seed=None, volume=None, time_units=None)`**, then
+* **`Simulation(inits, rxns, seed=None, volume=None, time_units=None)`**, then
   **`sim.run(run_until, history_interval)`**. `run_until` is an amount of time, or a function of the
   configuration dict that returns `True` when the run should stop, or `None` to run until no reaction is
   possible. `history_interval` may be a function of the current time.

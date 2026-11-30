@@ -16,8 +16,8 @@ and is responsible for running the simulation. Its interface is the same as that
         b + u >> 2 * b,
     ]
     n = 10 ** 5
-    init_config = {a: 51 * n // 100, b: 49 * n // 100}
-    sim = Simulation(init_config, approx_majority)
+    inits = {a: 51 * n // 100, b: 49 * n // 100}
+    sim = Simulation(inits, approx_majority)
     sim.run()
     sim.history.plot()
 
@@ -117,7 +117,7 @@ class Simulation:
 
     def __init__(
         self,
-        init_config: dict[Specie, int],
+        inits: dict[Specie, int],
         rxns: Iterable[Reaction],
         *,
         seed: int | None = None,
@@ -132,7 +132,7 @@ class Simulation:
         Initialize a Simulation.
 
         Args:
-            init_config: The starting configuration, as a dictionary mapping species to
+            inits: The starting configuration, as a dictionary mapping species to
                 (nonnegative integer) counts.
 
             rxns: The reactions of the CRN, as an iterable of :class:`leapex.crn.Reaction` objects
@@ -184,9 +184,9 @@ class Simulation:
         for rxn in rxn_list:
             species_set.update(rxn.reactants.species)
             species_set.update(rxn.products.species)
-        for sp in init_config.keys():
+        for sp in inits.keys():
             if sp not in species_set:
-                raise ValueError(f'species "{sp}" in init_config not found in the reactions: {rxn_list}')
+                raise ValueError(f'species "{sp}" in inits not found in the reactions: {rxn_list}')
 
         self.seed = seed
         self.rng = np.random.default_rng(seed)
@@ -196,7 +196,7 @@ class Simulation:
         self.column_names = [str(s) for s in self.state_list]
         self._crn = CRN(reactions=rxn_list, species=self.state_list)
 
-        init_array = self.array_from_dict(init_config)
+        init_array = self.array_from_dict(inits)
         self.n = int(init_array.sum())
         if volume is None:
             if self.n == 0:
@@ -427,17 +427,17 @@ class Simulation:
         """
         return dict(self.simulator.stats())
 
-    def reset(self, init_config: dict[Specie, int] | None = None) -> None:
+    def reset(self, inits: dict[Specie, int] | None = None) -> None:
         """Reset the simulation (time 0, history cleared).
 
         Args:
-            init_config: The configuration to reset to. Defaults to None.
+            inits: The configuration to reset to. Defaults to None.
                 If None, will use the old initial configuration.
         """
-        if init_config is None:
+        if inits is None:
             config = np.array(self.configs[0], dtype=np.int64)
         else:
-            config = self.array_from_dict(init_config)
+            config = self.array_from_dict(inits)
         self.simulator.reset([int(c) for c in config], 0.0)
         self.configs = []
         self.times = []
