@@ -11,20 +11,23 @@ permissions:
 jobs:
   test:
     # Rust unit tests and the Python test suite (including the statistical exactness tests),
-    # run before anything is published.
+    # run before anything is published, on the oldest and newest supported Python.
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - name: Rust unit tests
         run: cargo test --release --no-default-features
       - name: Build and install the package
         run: |
           pip install maturin
           maturin build --release --out dist
-          pip install dist/*.whl scipy seaborn pytest
+          pip install dist/*.whl scipy pytest
       - name: Python tests
         # The package source is under python/, which is not on sys.path, so this tests the installed wheel.
         run: python -m pytest tests -q
@@ -36,7 +39,7 @@ jobs:
         # Build only architectures common in personal computers: x86_64 and arm64
         # (aarch64). Dropped 32-bit x86, armv7, and the server-only s390x/ppc64le —
         # near-zero desktop audience, and 32-bit x86 can't even resolve (NumPy 2 ships
-        # no 32-bit wheels for Python >=3.10). sdist remains for anything omitted; the
+        # no 32-bit wheels for Python >=3.11). sdist remains for anything omitted; the
         # musllinux and windows jobs follow the same policy.
         platform:
           - runner: ubuntu-latest
@@ -100,8 +103,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           # abi3 builds ONE forward-compatible wheel against a single interpreter
-          # (any CPython >=3.10 works as the build host).
-          python-version: "3.14"
+          # (any CPython >=3.11 works as the build host).
+          python-version: "3.15"
           architecture: ${{ matrix.platform.target }}
       - name: Build wheels
         uses: PyO3/maturin-action@v1
@@ -137,8 +140,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           # abi3 builds ONE forward-compatible wheel against a single interpreter
-          # (any CPython >=3.10 works as the build host).
-          python-version: "3.14"
+          # (any CPython >=3.11 works as the build host).
+          python-version: "3.15"
       - name: Build wheels
         uses: PyO3/maturin-action@v1
         env:

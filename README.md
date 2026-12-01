@@ -289,7 +289,7 @@ lists the differences).
 pip install leapex
 ```
 
-Wheels are provided for Linux and macOS (x86_64 and arm64) and Windows (x86_64), for CPython 3.10 and
+Wheels are provided for Linux and macOS (x86_64 and arm64) and Windows (x86_64), for CPython 3.11 and
 later. To build from source instead you need a stable [Rust toolchain](https://rustup.rs/) and [maturin](https://www.maturin.rs/):
 
 ```

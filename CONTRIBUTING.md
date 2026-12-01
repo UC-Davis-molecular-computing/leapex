@@ -125,7 +125,7 @@ and compare the TeX inside the `<math-renderer>` elements with the source.
 
 The package is published as [`leapex`](https://pypi.org/project/leapex/) by
 `.github/workflows/build_and_publish.yml`: it runs the Rust and Python tests, builds wheels (Linux and
-macOS x86_64/arm64, Windows x86_64; one abi3 wheel per platform covers CPython 3.10+) and an sdist, and
+macOS x86_64/arm64, Windows x86_64; one abi3 wheel per platform covers CPython 3.11+) and an sdist, and
 publishes them with PyPI Trusted Publishing, so no API token is stored anywhere.
 
 One-time setup:

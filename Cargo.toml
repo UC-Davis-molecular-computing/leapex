@@ -2,7 +2,7 @@
 name = "leapex"
 # The single source of truth for the package version: pyproject.toml declares
 # `dynamic = ["version"]`, so maturin reads the version from here.
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Exact batched stochastic simulation of chemical reaction networks via propensity bounds"
 license = "MIT"
@@ -22,7 +22,7 @@ default = ["python"]
 python = ["dep:pyo3"]
 
 [dependencies]
-pyo3 = { version = "0.28", features = ["abi3-py310"], optional = true }
+pyo3 = { version = "0.28", features = ["abi3-py311"], optional = true }
 rand = { version = "0.9", features = ["small_rng"] }
 rand_distr = "0.5"
 
