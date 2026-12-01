@@ -1,5 +1,4 @@
-"""Benchmark leapex, batss and rebop on CRNs that challenge other simulation methods (GitHub issue #1;
-TODO.md has the background and the predictions to check).
+"""Benchmark leapex, batss and rebop on CRNs that challenge other simulation methods (GitHub issue #1).
 
     python benchmark/run_challenges.py --check     # do the simulators agree on these CRNs? (no timing)
     python benchmark/run_challenges.py --smoke     # tiny end-to-end run into a temporary directory

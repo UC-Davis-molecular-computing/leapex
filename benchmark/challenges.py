@@ -1,8 +1,7 @@
 """
 CRNs that are known to be hard for other stochastic simulation methods (GitHub issue #1).
 
-TODO.md explains where each CRN comes from, what makes it hard for other methods, and what leapex is
-expected to do on it. Each CRN is a *family* with one parameter that sets how hard it is (stiffness,
+Each CRN is a *family* with one parameter that sets how hard it is (stiffness,
 gene copy number, number of species). The family's default member is benchmarked like the main
 benchmark (run time vs n); a *sweep* times every member at a fixed n.
 

@@ -17,9 +17,12 @@
   tests against exact distributions), `exact.py` (CME solver and goodness-of-fit helpers).
 * `benchmark/` — `benchmarking.py` (CRN definitions, runners for leapex/batss/rebop, plots),
   `run_benchmarks.py` (CLI), `benchmark.ipynb`, and cached results in `data/` (committed);
-  `challenges.py` and `run_challenges.py` benchmark CRNs that are hard for other simulators (see
-  [TODO.md](TODO.md)), with results in `data/challenges/`.
-* `examples/crn_examples.ipynb` — the example notebook.
+  `challenges.py` and `run_challenges.py` benchmark CRNs that are hard for other simulators (GitHub
+  issue #1), with results in `data/challenges/`; `run_dsd_realtime.py` times the DNA strand
+  displacement oscillator of `examples/dsd_oscillator.ipynb` (how large a volume runs in real time), with
+  results in `data/dsd_realtime/`.
+* `examples/` — the example notebooks: `crn_examples.ipynb` (the batss benchmark CRNs, and CRNs with large and
+  small counts) and `dsd_oscillator.ipynb` (the full mechanistic model of a DNA strand displacement oscillator).
 * `scripts/` — notebook generators and `mutation_test.py`.
 
 ## Building
@@ -69,13 +72,20 @@ python benchmark/run_benchmarks.py                    # all CRNs, leapex/batss/r
 python benchmark/run_benchmarks.py --backend leapex     # only leapex (e.g. after changing the Rust core)
 python benchmark/run_benchmarks.py --plot-only        # redraw data/runtimes.png and data/speedups.md
 python scripts/make_benchmark_notebook.py             # regenerate and execute benchmark/benchmark.ipynb
-python benchmark/run_challenges.py --check            # hard CRNs (TODO.md): do the simulators agree?
+python benchmark/run_challenges.py --check            # hard CRNs: do the simulators agree?
 python benchmark/run_challenges.py                    # hard CRNs: run time vs n and parameter sweeps
+python benchmark/run_dsd_realtime.py --ppsim "ppsim 1.0.2=PATH/TO/python"   # DSD oscillator in real time (~1 hour)
 ```
 
 The batss and rebop benchmarks need both packages installed in the same environment. Run benchmarks on an
 otherwise idle machine; they are wall-clock timings. Results are merged into the JSON files in
 `benchmark/data/`, so measuring one backend does not discard the others.
+
+`run_dsd_realtime.py` runs every measurement in a fresh process. leapex runs in the current environment, and each
+`--ppsim LABEL=PYTHON` build runs in its own interpreter, since every ppsim build is imported as `ppsim`. Its
+results replace `data/dsd_realtime/realtime.json`; `--quick` is a smoke test that writes to a temporary directory.
+Keep the machine truly idle while it runs: in one run, other processes (including IDE analysis and Dropbox syncing
+triggered by edits in the repository) changed its timings by tens of percent.
 
 ## Notebooks
 
@@ -85,6 +95,8 @@ the notebook, executes it, and strips the progress-bar outputs that a non-intera
 ```
 python scripts/make_examples_notebook.py      # examples/crn_examples.ipynb
 python scripts/make_benchmark_notebook.py     # benchmark/benchmark.ipynb (reads the cached benchmark data)
+python scripts/make_dsd_oscillator_notebook.py  # examples/dsd_oscillator.ipynb (some minutes; downloads the
+                                                # authors' data; reads the cached data/dsd_realtime timings)
 ```
 
 Pass `--no-execute` to only write the cells.

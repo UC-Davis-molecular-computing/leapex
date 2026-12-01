@@ -50,7 +50,7 @@ Brusselator), since it never simulates passive reactions. At small $n$ (up to ab
 for the Oregonator) everything takes milliseconds or less, leapex mostly takes Gillespie steps itself, and
 rebop's highly optimized direct method is up to about 2-3 times faster; leapex overtakes it between $10^3$ and
 $10^5$ depending on the CRN. Details are in [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb);
-measured on one core of an AMD Ryzen 9 7940HS (Zen 4) laptop (Windows 11), batss 1.0.4, rebop 0.9.1.
+measured on one core of an AMD Ryzen 9 7940HS (Zen 4) mini PC (Windows 11), batss 1.0.4, rebop 0.9.1.
 
 ## How it works
 
@@ -136,7 +136,13 @@ code written for batss typically runs unchanged with `from leapex import ...`.
 
 * [`examples/crn_examples.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/crn_examples.ipynb): the five benchmark CRNs of the batss
   paper (Lotka-Volterra, dimerization, Rössler-Willamowski, Oregonator, Brusselator), how the batch size
-  grows with $n$, and a check of the simulated distribution against the exact one.
+  grows with $n$, a check of the simulated distribution against the exact one, and three CRNs that mix large and
+  small counts.
+* [`examples/dsd_oscillator.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/dsd_oscillator.ipynb): the full mechanistic model of the DNA strand
+  displacement oscillator of Srinivas et al. (Science 2017), with leak and toehold occlusion (162 species, 495
+  reactions): checked against the authors' ODE model and its fit to their data, simulated at small volumes, and timed.
+  On one core, leapex simulates it in real time up to about 0.4 nL, and the simplified model of ppsim's example
+  (which ppsim can also simulate) up to about 90 µL (`python benchmark/run_dsd_realtime.py` regenerates the timings).
 * [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb): run time of leapex vs batss vs rebop on those
   CRNs, from $n = 10^2$ to $10^{10}$ (`python benchmark/run_benchmarks.py` regenerates the data).
 
