@@ -1,0 +1,110 @@
+{
+ "100": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 26114,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 26114,
+  "guaranteed_reactions": 0,
+  "reactions": 26114
+ },
+ "1000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 258794,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 258794,
+  "guaranteed_reactions": 0,
+  "reactions": 258794
+ },
+ "10000": {
+  "batch_length_sum": 4071228,
+  "batches": 145570,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 47306,
+  "exceptional_reactions": 46456,
+  "exceptional_rings": 93762,
+  "gillespie_steps": 47402,
+  "guaranteed_reactions": 2487442,
+  "reactions": 2581300
+ },
+ "100000": {
+  "batch_length_sum": 40743613,
+  "batches": 472868,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 150036,
+  "exceptional_reactions": 149771,
+  "exceptional_rings": 299807,
+  "gillespie_steps": 150132,
+  "guaranteed_reactions": 25557244,
+  "reactions": 25857147
+ },
+ "1000000": {
+  "batch_length_sum": 408078893,
+  "batches": 1507836,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 476551,
+  "exceptional_reactions": 476963,
+  "exceptional_rings": 953514,
+  "gillespie_steps": 476647,
+  "guaranteed_reactions": 257411200,
+  "reactions": 258364810
+ },
+ "10000000": {
+  "batch_length_sum": 4086513790,
+  "batches": 4783896,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 1512746,
+  "exceptional_reactions": 1513020,
+  "exceptional_rings": 3025766,
+  "gillespie_steps": 1512842,
+  "guaranteed_reactions": 2580908858,
+  "reactions": 2583934720
+ },
+ "100000000": {
+  "batch_length_sum": 40873538483,
+  "batches": 15140192,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 4784651,
+  "exceptional_reactions": 4786025,
+  "exceptional_rings": 9570676,
+  "gillespie_steps": 4784747,
+  "guaranteed_reactions": 25829466949,
+  "reactions": 25839037721
+ },
+ "1000000000": {
+  "batch_length_sum": 408719972158,
+  "batches": 47884485,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 15132733,
+  "exceptional_reactions": 15130351,
+  "exceptional_rings": 30263084,
+  "gillespie_steps": 15132829,
+  "guaranteed_reactions": 258368860430,
+  "reactions": 258399123610
+ },
+ "10000000000": {
+  "batch_length_sum": 4087763066834,
+  "batches": 151453989,
+  "bound_recomputations": 0,
+  "direct_steps": 96,
+  "dummies": 47867400,
+  "exceptional_reactions": 47862131,
+  "exceptional_rings": 95729531,
+  "gillespie_steps": 47867496,
+  "guaranteed_reactions": 2583892236079,
+  "reactions": 2583987965706
+ }
+}

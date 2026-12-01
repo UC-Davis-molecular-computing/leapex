@@ -58,7 +58,7 @@ def main() -> None:
     parser.add_argument("--suite", choices=["all", "n", "sweep"], default="all",
                         help="run time vs n of each family's default member, parameter sweeps, or both")
     parser.add_argument("--min-exponent", type=int, default=2, help="smallest n = 10**min_exponent (run time vs n)")
-    parser.add_argument("--max-exponent", type=int, default=10, help="largest n = 10**max_exponent (run time vs n)")
+    parser.add_argument("--max-exponent", type=int, default=12, help="largest n = 10**max_exponent (run time vs n)")
     parser.add_argument("--sweep-n", type=int, action="append",
                         help=f"n at which to run the parameter sweeps (repeatable; default {DEFAULT_SWEEP_N})")
     parser.add_argument("--max-seconds", type=float, default=30.0)

@@ -225,14 +225,17 @@ class Family:
     """Parameter values of a sweep, in order of increasing expected cost: once a backend's run
     exceeds the time limit, it skips the remaining values."""
 
+    runs: int = 1
+    """Independent trajectories whose run times are averaged in each measurement (``CRNSpec.runs``)."""
+
     def spec(self, value: float | None = None) -> CRNSpec:
         """The member of the family with parameter ``value`` (default: ``self.default``)."""
         if not self.symbol:
-            return CRNSpec(self.title, self.make_build(None), self.end_time, self.trajectory_end_time)
+            return CRNSpec(self.title, self.make_build(None), self.end_time, self.trajectory_end_time, self.runs)
         if value is None:
             value = self.default
         name = f"{self.title} ({self.symbol}={value:g})"
-        return CRNSpec(name, self.make_build(value), self.end_time, self.trajectory_end_time)
+        return CRNSpec(name, self.make_build(value), self.end_time, self.trajectory_end_time, self.runs)
 
 
 FAMILIES: list[Family] = [
@@ -259,6 +262,10 @@ FAMILIES: list[Family] = [
         param_label="gene copies g",
         default=1,
         sweep_values=(100000, 10000, 1000, 100, 10, 1),
+        # With few gene copies, how long they happen to be on sets the amount of work: with g = 1, from about
+        # 0.63 n (the copy switches off at once) to 3.37 n (it stays on) reactions in [0, 1] at any n, so a
+        # single run would mostly measure its luck.
+        runs=10,
     ),
     Family(
         "lattice-diffusion",
@@ -499,16 +506,22 @@ def smoke(backends: list[str], log: Callable[[str], None] = print) -> Path:
 
 
 def plot_reactions_per_batch(specs: Iterable[CRNSpec], ax: Axes, data_dir: Path = CHALLENGE_DATA_DIR) -> Axes:
-    """leapex's reactions per batch vs n (runs with at least 10 batches)."""
+    """leapex's reactions per batch vs n (runs with at least 10 batches); a CRN that never got there is
+    listed in the legend as taking Gillespie steps only."""
     import numpy as np
 
+    unbatched = []
     for spec in specs:
         stats = _load_stats(spec, data_dir)
         ns = sorted(n for n, s in stats.items() if s.get("batches", 0) >= 10)
         if ns:
             ax.loglog(ns, [leapex_work(stats[n])["reactions/batch"] for n in ns], "o-", label=spec.name)
+        elif stats:
+            unbatched.append(spec.name)
     ns = np.logspace(2, 12, 11)
     ax.loglog(ns, np.sqrt(ns), "k--", lw=1, label=r"$\sqrt{n}$")
+    for name in unbatched:  # after the curves, so that they keep their colors
+        ax.plot([], [], " ", label=f"{name}: Gillespie steps only")
     ax.set_xlabel("initial molecular count n")
     ax.set_ylabel("reactions per batch")
     ax.set_title("leapex: reactions per batch")
@@ -520,13 +533,18 @@ def plot_reactions_per_batch(specs: Iterable[CRNSpec], ax: Axes, data_dir: Path 
 def plot_challenge_runtimes(
     path: Path | None = None, backends: Iterable[str] = ALL_BACKENDS, data_dir: Path = CHALLENGE_DATA_DIR
 ) -> Figure:
-    """Run time vs n of each family's default member, plus leapex's reactions per batch."""
+    """Run time vs n of each family's default member."""
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(2, 3, figsize=(15, 9))
     for ax, family in zip(axes.flat, FAMILIES):
         plot_runtimes(family.spec(), ax, backends, data_dir)
-    plot_reactions_per_batch([f.spec() for f in FAMILIES], axes.flat[len(FAMILIES)], data_dir)
+        parameter = f"{family.symbol} = {family.default:g}, " if family.symbol else ""
+        ax.set_title(f"{family.title} ({parameter}t = {family.end_time})")
+        if family.runs > 1:
+            ax.text(0.98, 0.03, f"mean of {family.runs} runs per point", transform=ax.transAxes, ha="right", va="bottom")
+    for ax in axes.flat[len(FAMILIES):]:
+        ax.axis("off")
     fig.tight_layout()
     if path is not None:
         fig.savefig(path, bbox_inches="tight", dpi=120)
@@ -553,6 +571,8 @@ def plot_sweep(
     ax.set_xlabel(family.param_label)
     ax.set_ylabel("run time (s)")
     ax.set_title(f"{family.title} (n = 10^{math.log10(n):g}, t = {family.end_time})")
+    if family.runs > 1:
+        ax.text(0.98, 0.03, f"mean of {family.runs} runs per point", transform=ax.transAxes, ha="right", va="bottom")
     ax.grid(True, which="major", alpha=0.3)
     ax.legend(loc="best")
     return ax
@@ -660,14 +680,31 @@ def write_outputs(
     sweep_ns: Iterable[int] = (DEFAULT_SWEEP_N,),
     backends: Iterable[str] = ALL_BACKENDS,
 ) -> None:
-    """Plots (``runtimes.png``, ``sweeps_n<n>.png``) and tables (``summary.md``) of the cached results."""
+    """Plots (``runtimes.png``, ``reactions_per_batch.png``, and ``sweeps_n<n>.png`` for each n with sweep results) and tables
+    (``summary.md``) of the cached results."""
     import matplotlib.pyplot as plt
 
     backends = list(backends)
     data_dir.mkdir(parents=True, exist_ok=True)
     plt.close(plot_challenge_runtimes(data_dir / "runtimes.png", backends, data_dir))
-    parts = ["# Challenge CRNs: run time vs n\n", _markdown(runtime_table(backends, data_dir))]
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    plot_reactions_per_batch([f.spec() for f in FAMILIES], ax, data_dir)
+    fig.tight_layout()
+    fig.savefig(data_dir / "reactions_per_batch.png", bbox_inches="tight", dpi=120)
+    plt.close(fig)
+    parts =["# Challenge CRNs: run time vs n\n", _markdown(runtime_table(backends, data_dir))]
+    notes = [
+        f"* {f.title}: every run time (also in the parameter sweeps) is the mean of {f.runs} independent runs;"
+        " leapex's work columns are those of the last of them."
+        for f in FAMILIES
+        if f.runs > 1
+    ]
+    if notes:
+        parts += ["", *notes]
     for n in sweep_ns:
+        table = sweep_table(n, backends, sweep_dir)
+        if not len(table):
+            continue  # no sweep has been run at this n
         plt.close(plot_all_sweeps(n, data_dir / f"sweeps_n{n}.png", backends, sweep_dir))
-        parts += [f"\n\n# Parameter sweeps at n = {n}\n", _markdown(sweep_table(n, backends, sweep_dir))]
+        parts += [f"\n\n# Parameter sweeps at n = {n}\n", _markdown(table)]
     (data_dir / "summary.md").write_text("\n".join(parts) + "\n", encoding="utf-8")

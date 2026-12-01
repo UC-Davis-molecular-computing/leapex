@@ -1,0 +1,98 @@
+{
+ "100": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 335,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 335,
+  "guaranteed_reactions": 0,
+  "reactions": 335
+ },
+ "1000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 2955,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 2955,
+  "guaranteed_reactions": 0,
+  "reactions": 2955
+ },
+ "10000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 33468,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 33468,
+  "guaranteed_reactions": 0,
+  "reactions": 33468
+ },
+ "100000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 336341,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 336341,
+  "guaranteed_reactions": 0,
+  "reactions": 336341
+ },
+ "1000000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 2589540,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 2589540,
+  "guaranteed_reactions": 0,
+  "reactions": 2589540
+ },
+ "10000000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 17588043,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 17588043,
+  "guaranteed_reactions": 0,
+  "reactions": 17588043
+ },
+ "100000000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 336766723,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 336766723,
+  "guaranteed_reactions": 0,
+  "reactions": 336766723
+ },
+ "1000000000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 1962926524,
+  "dummies": 0,
+  "exceptional_reactions": 0,
+  "exceptional_rings": 0,
+  "gillespie_steps": 1962926524,
+  "guaranteed_reactions": 0,
+  "reactions": 1962926524
+ }
+}

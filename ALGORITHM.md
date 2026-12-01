@@ -540,8 +540,8 @@ in every configuration the batch can reach. Consequences:
 ## 9. Possible extensions (exact, not implemented)
 
 An independent review of this design identified the following refinements. All keep the algorithm
-exact; none is needed for the benchmark CRNs, but the first matters a great deal for CRNs with
-few-copy species that change rarely (genes, promoters, enzymes).
+exact; none is needed for the five benchmark CRNs of the batss paper, but the first matters a great deal
+for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 
 * **Batch-ending reactions.** The bounds only need to hold where rings happen, and every ring happens
   after at most $L-1$ *guaranteed* reactions. Choose (from $x^0$ and the past only) a set $Z$ of
@@ -550,9 +550,10 @@ few-copy species that change rarely (genes, promoters, enzymes).
   The run length becomes $\mathrm{Geometric}(\delta_Z)$ with $\delta_Z = (D + B_Z)/U$, the guaranteed
   counts are a multinomial over $l_{\notin Z}$, and the batch-ending ring is a $Z$-reaction with
   probability $B_Z/(D + B_Z)$ (chosen $\propto l_r$) or exceptional otherwise. The special case
-  $Z = \lbrace r : l_r = 0 \rbrace$ is free. Estimated gains: from about 3.5 to $\Theta(\sqrt{M})$
-  reactions per batch (20-200 for $M$ between $10^3$ and $10^5$ mRNA) on a one-gene expression model; +8%
-  on the Oregonator (with $Z = \lbrace 2X_1 \to \emptyset \rbrace$, which alone sets $d^-_{X_1} = 2$);
+  $Z = \lbrace r : l_r = 0 \rbrace$ is free. Estimated gains: on a one-gene expression model such as the
+  telegraph model of the README's benchmark, from about 1.25 reactions per batch (measured with
+  `direct_threshold=0`; by default leapex takes Gillespie steps there) to $\Theta(\sqrt{M})$ (20-200 for
+  $M$ between $10^3$ and $10^5$ mRNA); +8% on the Oregonator (with $Z = \lbrace 2X_1 \to \emptyset \rbrace$, which alone sets $d^-_{X_1} = 2$);
   under 0.3% on the other benchmark CRNs.
 * **A tighter scalar upper bound.** The thinning argument needs $l_r \le a_r(x)$ per channel but only
   $U \ge A(x)$ in total; $\sum_r a_r(x^{\mathrm{hi}})$ assumes every reactant is at its maximum at once,

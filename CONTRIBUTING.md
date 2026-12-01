@@ -74,6 +74,8 @@ python benchmark/run_benchmarks.py --plot-only        # redraw data/runtimes.png
 python scripts/make_benchmark_notebook.py             # regenerate and execute benchmark/benchmark.ipynb
 python benchmark/run_challenges.py --check            # hard CRNs: do the simulators agree?
 python benchmark/run_challenges.py                    # hard CRNs: run time vs n and parameter sweeps
+python benchmark/run_challenges.py --suite n          # hard CRNs: only run time vs n (the README figure; ~1 hour)
+python benchmark/run_challenges.py --plot-only        # redraw data/challenges/runtimes.png and summary.md
 python benchmark/run_dsd_realtime.py --ppsim "ppsim 1.0.2=PATH/TO/python"   # DSD oscillator in real time (~1 hour)
 ```
 

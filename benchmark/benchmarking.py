@@ -57,6 +57,11 @@ class CRNSpec:
     trajectory_end_time: float
     """End time used for trajectory plots."""
 
+    runs: int = 1
+    """Number of independent trajectories (seeds ``seed``, ``seed + 1``, ...) whose run times are averaged.
+    More than 1 only for a CRN whose amount of work varies a lot from run to run even at large n, such as a
+    single gene copy that switches a large flux on and off: a single run would mostly measure its luck."""
+
 
 def _dimerization(pkg: ModuleType, n: int) -> CRNDefinition:
     """Reversible dimerization M + M <-> D, starting from n monomers."""
@@ -281,11 +286,44 @@ def measure(
     max_repeats: int = 5,
 ) -> tuple[float, dict]:
     """Median wall-clock seconds of runs from 0 to ``spec.end_time`` (fast runs are repeated until
-    ``min_total_seconds`` have elapsed, at most ``max_repeats`` times), and the last run's leapex stats."""
+    ``min_total_seconds`` have elapsed, at most ``max_repeats`` times), and the last run's leapex stats.
+
+    If ``spec.runs > 1``, the mean over that many independent trajectories (seeds ``seed``, ``seed + 1``,
+    ...) instead, each timed by ``measure_trajectory`` within ``min_total_seconds / spec.runs``."""
+    if spec.runs > 1:
+        results = [
+            measure_trajectory(spec, backend, n, seed + i, min_total_seconds / spec.runs, max_repeats)
+            for i in range(spec.runs)
+        ]
+        return statistics.fmean(seconds for seconds, _ in results), results[-1][1]
     run, rewind, stats = make_runner(backend, spec, n, seed)
     times: list[float] = []
     while True:
         rewind()
+        t0 = time.perf_counter()
+        run()
+        times.append(time.perf_counter() - t0)
+        if len(times) >= max_repeats or sum(times) >= min_total_seconds:
+            break
+    return statistics.median(times), stats()
+
+
+def measure_trajectory(
+    spec: CRNSpec,
+    backend: str,
+    n: int,
+    seed: int,
+    min_total_seconds: float,
+    max_repeats: int = 5,
+) -> tuple[float, dict]:
+    """Median wall-clock seconds of one trajectory from 0 to ``spec.end_time``, and its leapex stats.
+
+    Each repeat (until ``min_total_seconds`` have elapsed, at most ``max_repeats`` times) runs on a new
+    simulator built with ``seed``, so leapex and batss replay the same trajectory, as rebop's core does;
+    rewinding a leapex or batss simulator would continue its random state instead."""
+    times: list[float] = []
+    while True:
+        run, _, stats = make_runner(backend, spec, n, seed)
         t0 = time.perf_counter()
         run()
         times.append(time.perf_counter() - t0)
