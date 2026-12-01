@@ -1,6 +1,6 @@
 # leapex
 
-`leapex` is a Python package implementing *leapex* (fast **ex**act **leap**ing algorithm), a very fast simulation algorithm (described in [ALGORITHM.md](ALGORITHM.md)) for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
+`leapex` is a Python package implementing *leapex* (fast **ex**act **leap**ing algorithm), a very fast simulation algorithm (described in [ALGORITHM.md](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md)) for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
 
 `leapex` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
 from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
@@ -32,7 +32,7 @@ direct method, timed at its simulation core). At each $n$ the three simulators a
 back; each series stops once a run exceeds 30 seconds or is predicted (by extrapolation from the previous
 $n$) to exceed 2 minutes.
 
-![run time vs n](benchmark/data/runtimes.png)
+![run time vs n](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/runtimes.png)
 
 <details>
 <summary>The reactions of these five CRNs</summary>
@@ -102,7 +102,7 @@ Five more CRNs, each known to be hard for some other simulation method
 * **Schlögl's bistable model** (Schlögl 1972) with its usual parameters: rare switches between two stable
   states, a test of accuracy for approximate methods, and trimolecular reactions.
 
-![run time vs n on CRNs that are hard for other methods](benchmark/data/challenges/runtimes.png)
+![run time vs n on CRNs that are hard for other methods](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/challenges/runtimes.png)
 
 <details>
 <summary>The reactions of these five CRNs</summary>
@@ -151,7 +151,7 @@ about $0.045\sqrt{n}$ reactions on the lattice, whose 100 voxels hold about $n/1
 $0.04\sqrt{n}$ on colloidal aggregation, whose larger clusters are rare, against $0.17\sqrt{n}$ and
 $0.21\sqrt{n}$ on the stiff dimerization and the Schlögl model.
 
-![leapex's reactions per batch vs n on CRNs that are hard for other methods](benchmark/data/challenges/reactions_per_batch.png)
+![leapex's reactions per batch vs n on CRNs that are hard for other methods](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/challenges/reactions_per_batch.png)
 
 Two CRNs are harder for leapex:
 
