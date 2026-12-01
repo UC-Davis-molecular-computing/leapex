@@ -24,7 +24,7 @@ jobs:
         run: |
           pip install maturin
           maturin build --release --out dist
-          pip install dist/*.whl scipy pytest
+          pip install dist/*.whl scipy seaborn pytest
       - name: Python tests
         # The package source is under python/, which is not on sys.path, so this tests the installed wheel.
         run: python -m pytest tests -q

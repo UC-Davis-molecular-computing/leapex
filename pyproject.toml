@@ -39,8 +39,8 @@ Algorithm = "https://github.com/UC-Davis-molecular-computing/leapex/blob/main/AL
 [project.optional-dependencies]
 # Live snapshot widgets and the example notebooks.
 notebook = ["jupyterlab>=4", "ipywidgets>=8", "seaborn>=0.13"]
-# The statistical tests compare against exact distributions computed with scipy.
-test = ["scipy>=1.10"]
+# The statistical tests compare against exact distributions computed with scipy; the snapshot test needs seaborn.
+test = ["scipy>=1.10", "seaborn>=0.13"]
 # The benchmarks compare leapex with batss and rebop.
 benchmark = ["rebop>=0.9", "batss>=1.0", "scipy>=1.10"]
 
