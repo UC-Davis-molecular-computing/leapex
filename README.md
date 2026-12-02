@@ -23,6 +23,16 @@ sim.run(10.0, 0.02)  # ~3*10^10 reactions, in well under a second
 sim.history.plot()
 ```
 
+## Contents
+
+* [Performance](#performance)
+  * [CRNs that are hard for other methods](#crns-that-are-hard-for-other-methods)
+* [How it works](#how-it-works)
+* [Usage](#usage)
+* [Examples and benchmarks](#examples-and-benchmarks)
+* [Installation](#installation)
+* [Testing](#testing)
+
 ## Performance
 
 Run time to simulate the five benchmark CRNs of the batss paper (same reactions, rate constants,
@@ -41,21 +51,41 @@ Rate constants are written over the arrows; as everywhere in leapex, a reaction 
 rate constant divided by $n^{o-1}$ (the volume is $n$), and $\emptyset$ means no reactants or products.
 
 **Dimerization**, from $n$ monomers $M$, until $t = 0.5$:
-$M + M \xrightarrow{1} D$, $D \xrightarrow{1} M + M$.
+
+* $M + M \xrightarrow{1} D$
+* $D \xrightarrow{1} M + M$
 
 **Lotka-Volterra**, from $n/2$ prey $R$ and $n/2$ predators $F$, until $t = 1$:
-$R \xrightarrow{1} 2R$, $R + F \xrightarrow{1} 2F$, $F \xrightarrow{1} \emptyset$.
+
+* $R \xrightarrow{1} 2R$
+* $R + F \xrightarrow{1} 2F$
+* $F \xrightarrow{1} \emptyset$
 
 **Rössler-Willamowski**, from $n/3$ each of $X_1$, $X_2$ and $X_3$, until $t = 1$:
-$X_1 \xrightarrow{30} 2X_1$, $2X_1 \xrightarrow{0.5} X_1$, $X_1 + X_2 \xrightarrow{1} 2X_2$, $X_2 \xrightarrow{10} \emptyset$,
-$X_1 + X_3 \xrightarrow{1} \emptyset$, $X_3 \xrightarrow{16.5} 2X_3$, $2X_3 \xrightarrow{0.5} X_3$.
+
+* $X_1 \xrightarrow{30} 2X_1$
+* $2X_1 \xrightarrow{0.5} X_1$
+* $X_1 + X_2 \xrightarrow{1} 2X_2$
+* $X_2 \xrightarrow{10} \emptyset$
+* $X_1 + X_3 \xrightarrow{1} \emptyset$
+* $X_3 \xrightarrow{16.5} 2X_3$
+* $2X_3 \xrightarrow{0.5} X_3$
 
 **Oregonator**, from $0.0029n$ $X_1$, $0.5358n$ $X_2$ and $0.0034n$ $X_3$, until $t = 1$:
-$X_2 \xrightarrow{0.0871} X_1$, $X_1 + X_2 \xrightarrow{1000} \emptyset$, $X_1 \xrightarrow{520} 2X_1 + X_3$,
-$2X_1 \xrightarrow{40} \emptyset$, $X_3 \xrightarrow{443.324} X_2$, $X_3 \xrightarrow{2.676} \emptyset$.
+
+* $X_2 \xrightarrow{0.0871} X_1$
+* $X_1 + X_2 \xrightarrow{1000} \emptyset$
+* $X_1 \xrightarrow{520} 2X_1 + X_3$
+* $2X_1 \xrightarrow{40} \emptyset$
+* $X_3 \xrightarrow{443.324} X_2$
+* $X_3 \xrightarrow{2.676} \emptyset$
 
 **Order-3 Brusselator**, from $n$ $A$, $3n$ $B$, $n$ $X$ and $n$ $Y$, until $t = 40$:
-$A \xrightarrow{1} A + X$, $2X + Y \xrightarrow{1} 3X$, $B + X \xrightarrow{1} B + Y$, $X \xrightarrow{1} \emptyset$.
+
+* $A \xrightarrow{1} A + X$
+* $2X + Y \xrightarrow{1} 3X$
+* $B + X \xrightarrow{1} B + Y$
+* $X \xrightarrow{1} \emptyset$
 
 </details>
 
@@ -111,21 +141,35 @@ Same conventions as above.
 
 **Stiff decaying dimerization**, from $400n/1198$ $S_1$ and the remaining molecules as $S_2$, until
 $t = 0.2$ (the fast rate constants $5990$ and $1000$ correspond to stiffness $s = 1$):
-$S_1 \xrightarrow{1} \emptyset$, $2S_1 \xrightarrow{5990} S_2$, $S_2 \xrightarrow{1000} 2S_1$, $S_2 \xrightarrow{0.1} S_3$.
+
+* $S_1 \xrightarrow{1} \emptyset$
+* $2S_1 \xrightarrow{5990} S_2$
+* $S_2 \xrightarrow{1000} 2S_1$
+* $S_2 \xrightarrow{0.1} S_3$
 
 **Telegraph gene expression**, from one gene copy, on ($G_\mathrm{on} = 1$), and $n$ mRNAs $M$, until $t = 1$:
-$G_\mathrm{off} \xrightarrow{1} G_\mathrm{on}$, $G_\mathrm{on} \xrightarrow{1} G_\mathrm{off}$,
-$G_\mathrm{on} \xrightarrow{2n} G_\mathrm{on} + M$, $M \xrightarrow{1} \emptyset$.
+
+* $G_\mathrm{off} \xrightarrow{1} G_\mathrm{on}$
+* $G_\mathrm{on} \xrightarrow{1} G_\mathrm{off}$
+* $G_\mathrm{on} \xrightarrow{2n} G_\mathrm{on} + M$
+* $M \xrightarrow{1} \emptyset$
 
 **Lattice diffusion**, from $n/100$ molecules in each of the voxels $X_0$ to $X_{99}$, until $t = 1$:
-$X_i \xrightarrow{1} X_{i+1}$ and $X_{i+1} \xrightarrow{1} X_i$ for $0 \le i \le 98$.
+
+* $X_i \xrightarrow{1} X_{i+1}$ for $0 \le i \le 98$
+* $X_{i+1} \xrightarrow{1} X_i$ for $0 \le i \le 98$
 
 **Colloidal aggregation**, from $n$ monomers $S_1$, until $t = 1$ ($S_k$ is a cluster of $k$ particles):
-$S_i + S_j \xrightarrow{1} S_{i+j}$ for $1 \le i \le j$ with $i + j \le 20$, and
-$S_p \xrightarrow{1} S_i + S_{p-i}$ for $2 \le p \le 20$ and $1 \le i \le p/2$.
+
+* $S_i + S_j \xrightarrow{1} S_{i+j}$ for $1 \le i \le j$ with $i + j \le 20$
+* $S_p \xrightarrow{1} S_i + S_{p-i}$ for $2 \le p \le 20$ and $1 \le i \le p/2$
 
 **Schlögl**, from $n/3$ each of the catalysts $A$ and $B$ and of $X$, until $t = 1$:
-$A + 2X \xrightarrow{33.75} A + 3X$, $3X \xrightarrow{9.375} 2X$, $B \xrightarrow{0.8} B + X$, $X \xrightarrow{3.5} \emptyset$.
+
+* $A + 2X \xrightarrow{33.75} A + 3X$
+* $3X \xrightarrow{9.375} 2X$
+* $B \xrightarrow{0.8} B + X$
+* $X \xrightarrow{3.5} \emptyset$
 
 </details>
 

@@ -18,6 +18,26 @@ Unlike `batss`, `leapex` never transforms the CRN: there are no filler species, 
 reaction orders, no passive reactions, no collision sampling, and no hypoexponential distributions.
 Every reaction it counts is a reaction of the original CRN.
 
+## Contents
+
+* [Overview](#overview)
+* [1. Model and conventions](#1-model-and-conventions)
+* [2. Propensity bounds over a batch](#2-propensity-bounds-over-a-batch)
+* [3. The clock construction (why it is exact)](#3-the-clock-construction-why-it-is-exact)
+* [4. One batch](#4-one-batch)
+* [5. Choosing $L$](#5-choosing-l)
+  * [Gillespie steps where batches would be short](#gillespie-steps-where-batches-would-be-short)
+* [6. Numerics: why no extended precision is needed](#6-numerics-why-no-extended-precision-is-needed)
+* [7. Complexity](#7-complexity)
+* [8. Related exact algorithms](#8-related-exact-algorithms)
+  * [RSSA](#rssa)
+  * [ER-leap](#er-leap)
+  * [batss](#batss)
+* [9. Possible extensions (exact, not implemented)](#9-possible-extensions-exact-not-implemented)
+* [10. How the implementation is verified](#10-how-the-implementation-is-verified)
+* [Notation and terms](#notation-and-terms)
+* [References](#references)
+
 ## Overview
 
 **Gillespie's algorithm, and why it is slow for large counts.** Gillespie's direct method simulates a
