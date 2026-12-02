@@ -28,3 +28,9 @@ wheels/
 
 # benchmark scratch output (cached results under benchmark/data/ ARE committed)
 benchmark/scratch/
+
+# slide deck explaining ALGORITHM.md, its PDF export, and the code that generates them
+# (local only, not committed)
+/leapex-algorithm.pptx
+/leapex-algorithm.pdf
+/leapex-deck-builder/
