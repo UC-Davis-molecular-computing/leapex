@@ -14,10 +14,6 @@ simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/
 CRNs ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079), implemented in
 [`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leapex with each of them.
 
-Unlike `batss`, `leapex` never transforms the CRN: there are no filler species, no uniformization of
-reaction orders, no passive reactions, no collision sampling, and no hypoexponential distributions.
-Every reaction it counts is a reaction of the original CRN.
-
 ## Contents
 
 * [Overview](#overview)
