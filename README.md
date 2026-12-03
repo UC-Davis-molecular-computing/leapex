@@ -223,11 +223,12 @@ and its reaction counts in the JSON files beside it (same machine and versions a
 ## How it works
 
 Each reaction's propensity is bounded above and below by constants $l_r \le \rho_r(\vec{x}) \le u_r$ valid for
-every configuration $\vec{x}$ reachable within the next $L$ reactions. Think of a Poisson clock ringing at
-rate $U = \sum_r u_r$. Each ring is, with constant probability $l_r/U$, a *guaranteed* occurrence of
-reaction $r$, and otherwise an *exceptional* ring whose outcome (some reaction, or nothing) depends on
-the current configuration. This is ordinary Poisson thinning, so it reproduces Gillespie kinetics
-exactly. Because the guaranteed probabilities do not depend on the configuration:
+every configuration $\vec{x}$ reachable within the next $N$ reactions; let $L = \sum_r l_r$ and
+$U = \sum_r u_r$. Think of a Poisson clock ringing at rate $U$. Each ring flips one coin: with
+probability $L/U$ (close to 1) it is *guaranteed* and executes reaction $r$ with probability $l_r/L$;
+otherwise it is *exceptional*, and its outcome (some reaction, or nothing) depends on the current
+configuration. This is ordinary Poisson thinning, so it reproduces Gillespie kinetics exactly. Because
+the coin and the choice among guaranteed reactions do not depend on the configuration:
 
 * the number of guaranteed reactions before the first exceptional ring is **geometric**,
 * their reaction counts are **one multinomial** sample (their order never matters),
@@ -235,7 +236,8 @@ exactly. Because the guaranteed probabilities do not depend on the configuration
 * the single exceptional ring is then resolved in the configuration where it occurs.
 
 A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
-with $L = \Theta(\sqrt N)$ it contains $\Theta(\sqrt N)$ of them. Stopping at an exact time (e.g. to
+with $N = \Theta(\sqrt Q)$, where $Q$ is the scale of the counts that matter, it contains
+$\Theta(\sqrt Q)$ of them. Stopping at an exact time (e.g. to
 record the history) needs no rejection sampling: given the time of the last ring, the earlier rings are
 uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
 are small, batches get short; once a batch would yield fewer than about 5 reactions, leapex takes ordinary
