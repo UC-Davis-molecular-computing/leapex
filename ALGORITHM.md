@@ -11,7 +11,7 @@ ER-leap ([Mjolsness et al. 2009](https://doi.org/10.1063/1.3078490)), the Poisso
 rejection-based SSA ([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.4896985)), and the "sample
 how far you get before the first problem, then handle the problem individually" strategy of batching
 simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/abs/2005.03584)) and for
-CRNs ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079), implemented in
+CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 [`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leapex with each of them.
 
 ## Contents
@@ -73,8 +73,23 @@ independently with the fixed odds $l_r/L$, so how many of them execute each reac
 multinomial sample, and their order does not matter, because applying a reaction just adds its change
 vector to the counts. The rings form a Poisson process, so the time of the last ring is a single Erlang
 sample. Only the exceptional ring needs the current configuration; leapex resolves it individually, and
-the batch ends there. Leaving out the stop time $t_{\mathrm{end}}$ (§4 handles it), a batch of at most $N$
-reactions is:
+the batch ends there.
+
+**Why the batch length $N$ is fixed in advance.** The rate of $G$ (the coin's odds $L/U$ and $\delta$)
+comes from the bounds $l_r$, $u_r$, and the bounds hold only inside the box: the configurations reachable
+within $N - 1$ reactions of the batch's start, which is where rings $1, \dots, N$ happen. A ring after
+more reactions than that could see a propensity outside $[l_r, u_r]$, so the coin's odds are known only
+for the first $N$ rings. That is why leapex first fixes $N$, then computes the box and the bounds, and
+only then samples $G$. $G$ is sampled as if the odds held at every ring, but it is used only through
+$J = \min(G, N)$: if $G \ge N$, the batch is $N$ guaranteed reactions and has no exceptional ring
+([§4](#4-one-batch) shows why this is exact). The next batch computes new bounds around the
+configuration it starts from. A larger $N$ makes batches
+longer but the box wider, so $\delta$ grows; §5 chooses $N$ to balance the two.
+
+The pseudocode below implements this for a single batch of length $N$ starting from configuration $\vec{x}$. 
+A CRN simulator typically takes as input a value $t_{\mathrm{end}}$ 
+and simulates reactions until the simulated time reaches/surpasses $t_{\mathrm{end}}$,
+which is ignored by the pseudocode below. (§4 handles this case, and §5 explains how $N$ is chosen.)
 
 ```
 Batch(x, N):
@@ -288,6 +303,36 @@ otherwise (dummy):                                               # skip straight
     if t + Z > t_end:  t = t_end;  return
     t += Z;  execute r' chosen with probability ρ_r'(x)/P(x)
 ```
+
+**Why $J = \min(G, N)$, and why a batch with $G \ge N$ has no exceptional ring.** Compare the batch with
+the slow procedure it replaces: run the clock of §3 and flip the coin at rings $1, 2, \dots$ one at a time,
+stopping at the first exceptional ring or after ring $N$, whichever comes first. The procedure must stop by
+ring $N$, because ring $N+1$ would come after $N$ reactions, possibly outside the box, where the coin's
+odds are unknown (§2). Let $J$ be the number of guaranteed rings it sees: the number of guaranteed rings among the next $N$
+rings that come before the first exceptional ring. The flips are independent and
+have the same odds, so for $j \lt N$ it sees $j$ guaranteed rings followed by an exceptional ring $j+1$ with
+probability $(1-\delta)^j\delta$, and it sees $N$ guaranteed rings and no exceptional ring with probability
+$(1-\delta)^N$. A sample $G \sim \mathrm{Geometric}(\delta)$, the number of guaranteed flips before the
+first exceptional one in an unending sequence of flips, has
+
+```math
+\Pr[G = j] = (1-\delta)^j\,\delta \quad (0 \le j \lt N), \qquad \Pr[G \ge N] = (1-\delta)^N .
+```
+
+So $\min(G, N)$ has exactly the distribution of $J$, and the event $G \lt N$ is exactly the event that one of
+the first $N$ rings is exceptional: one sample of $G$ replaces up to $N$ coin flips. Hence:
+
+* If $G \lt N$, the batch has $k = J + 1$ rings, the last of them exceptional.
+* If $G \ge N$, the slow procedure also sees $N$ guaranteed rings and stops; it never flips the coin of
+  ring $N+1$. The batch has $k = N$ rings, all guaranteed, and ends at the time $T$ of ring $N$ with $N$
+  reactions executed. What $G$ would say about ring $N+1$ and later is discarded, since those flips are
+  independent of the first $N$ and are not used.
+
+In both cases the next batch starts a new clock where this one ended, with bounds and odds computed
+around the configuration it starts from. That is allowed because the clock construction of §3 is exact
+for any clock rate that bounds the propensities, and a batch ends at a time decided only by what has
+happened so far (the stopping-time bullet below). By memorylessness, the next batch's clock needs nothing
+from this one.
 
 * The two-stage choice in the exceptional branch picks "reaction $r$" with probability
   $\frac{u_r-l_r}{D} \cdot \frac{\rho_r(\vec{x})-l_r}{u_r-l_r} = \frac{\rho_r(\vec{x})-l_r}{D}$ and "dummy" with
@@ -546,7 +591,7 @@ balances the constant cost of a proposal against the $O(N)$ cost of a replay. Co
 
 ### batss
 
-batss ([Petrack & Doty 2025](https://arxiv.org/abs/2508.04079)) adapts the batching algorithm of
+batss ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079)) adapts the batching algorithm of
 [Berenbrink et al. (2020)](https://arxiv.org/abs/2005.03584) for population protocols. It chooses
 reactions the way a population protocol chooses interacting agents: by drawing the reactant *molecules*
 uniformly at random. For that to simulate a general CRN, batss first transforms it into a *uniformly
@@ -688,4 +733,4 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
   sub-constant time per interaction. *ESA 2020*, LIPIcs 173, 16:1–16:22.
   [arXiv:2005.03584](https://arxiv.org/abs/2005.03584)
 * J. Petrack, D. Doty. Exactly simulating stochastic chemical reaction networks in sub-constant time per
-  reaction. Preprint, 2025. [arXiv:2508.04079](https://arxiv.org/abs/2508.04079) (batss)
+  reaction. *SODA 2027*, to appear. [arXiv:2508.04079](https://arxiv.org/abs/2508.04079) (batss)
