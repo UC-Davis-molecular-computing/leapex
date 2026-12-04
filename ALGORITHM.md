@@ -89,7 +89,11 @@ longer but the box wider, so $\delta$ grows; §5 chooses $N$ to balance the two.
 The pseudocode below implements this for a single batch of length $N$ starting from configuration $\vec{x}$. 
 A CRN simulator typically takes as input a value $t_{\mathrm{end}}$ 
 and simulates reactions until the simulated time reaches/surpasses $t_{\mathrm{end}}$,
-which is ignored by the pseudocode below. (§4 handles this case, and §5 explains how $N$ is chosen.)
+which is ignored by the pseudocode below.
+§4 handles this case, and §5 explains how $N$ is chosen.
+§4 also has an optimized implementation of the exceptional ring, 
+which evaluates the propensity of only one reaction rather than all of them, similar to the rejection step of RSSA
+([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.4896985); see §8).
 
 ```
 Batch(x, N):
