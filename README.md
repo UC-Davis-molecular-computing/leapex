@@ -23,7 +23,7 @@ sim.run(10.0, 0.02)  # ~3*10^10 reactions, in well under a second
 sim.history.plot()
 ```
 
-![Lotka-Volterra counts of R and F vs. time](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/images/lotka_volterra.png)
+![Lotka-Volterra counts of R and F vs. time](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/images/lotka_volterra.svg)
 
 ## Contents
 
