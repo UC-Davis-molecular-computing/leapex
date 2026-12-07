@@ -1,6 +1,6 @@
 # leapex
 
-`leapex` is a Python package implementing *leapex* (fast **ex**act **leap**ing algorithm), a very fast simulation algorithm (described in [ALGORITHM.md](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md)) for chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
+`leapex` is a Python package implementing *leapex* (fast **ex**act **leap**ing algorithm), a very fast simulation algorithm (described in [ALGORITHM.md](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md)) for discrete (a.k.a., *stochastic*) chemical reaction networks. The algorithm was developed in a conversation with GPT, first starting with some older version of GPT, but the prompt producing the algorithm below was with Astra 6.2. I then pointed Claude Opus 5.5 at the conversation and asked it to implement the algorithm in a Rust-backed Python package similar to [`batss`](https://github.com/UC-Davis-molecular-computing/batss).
 
 `leapex` simulates stochastic chemical reaction networks (CRNs) **exactly** — every run is a sample
 from the same distribution as Gillespie's stochastic simulation algorithm — while simulating
