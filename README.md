@@ -113,7 +113,7 @@ measured on one core of an AMD Ryzen 9 7940HS (Zen 4) mini PC (Windows 11), bats
 
 ### CRNs that are hard for other methods
 
-Five more CRNs, each known to be hard for some other simulation method
+Six more CRNs, each known to be hard for some other simulation method
 ([issue #1](https://github.com/UC-Davis-molecular-computing/leapex/issues/1)), measured the same way:
 
 * **Stiff decaying dimerization** ([Rathinam, Petzold, Cao & Gillespie 2003](https://doi.org/10.1063/1.1627296)):
@@ -133,11 +133,16 @@ Five more CRNs, each known to be hard for some other simulation method
   many others.
 * **Schlögl's bistable model** (Schlögl 1972) with its usual parameters: rare switches between two stable
   states, a test of accuracy for approximate methods, and trimolecular reactions.
+* **Leader-driven phase clock** ([Angluin, Aspnes & Eisenstat 2006](https://cs.yale.edu/homes/aspnes/papers/fast-population-protocols-abstract.html))
+  with 7 phases: followers adopt later phases by epidemics, and a single leader molecule advances the phase
+  whenever it meets a follower in its own phase. The leader is a species of count 1 that changes at every
+  advance, and its reactions have propensity about 1, against about $n$ for the epidemics. Each phase lasts
+  about $\ln n + 1$ time units and takes about $n$ reactions.
 
 ![run time vs n on CRNs that are hard for other methods](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/challenges/runtimes.png)
 
 <details>
-<summary>The reactions of these five CRNs</summary>
+<summary>The reactions of these six CRNs</summary>
 
 Same conventions as above.
 
@@ -173,6 +178,14 @@ $t = 0.2$ (the fast rate constants $5990$ and $1000$ correspond to stiffness $s 
 * $B \overset{0.8}{\longrightarrow} B + X$
 * $X \overset{3.5}{\longrightarrow} \emptyset$
 
+**Leader-driven phase clock**, from one leader $L_0$ and $n - 1$ followers $F_0$, until $t = 100$ (from about 18
+advances of the leader at $n = 10^2$ to 3 at $n = 10^{12}$). Indices are mod 7, and phase $j$ is *ahead* of phase
+$i$ if $(j - i) \bmod 7 \in \{1, 2, 3\}$; $C$ counts the advances of the leader:
+
+* $F_i + F_j \overset{1}{\longrightarrow} 2F_j$ for $j$ ahead of $i$
+* $L_i + F_j \overset{1}{\longrightarrow} L_i + F_i$ for $i$ ahead of $j$
+* $L_i + F_i \overset{1}{\longrightarrow} L_{i+1} + F_{i+1} + C$
+
 </details>
 
 At the largest $n$ where all three were measured:
@@ -184,9 +197,10 @@ At the largest $n$ where all three were measured:
 | Lattice diffusion | $10^{8}$ | 5.8 s | 2.3 s | 75 s | 0.41× | 13× |
 | Colloidal aggregation | $10^{8}$ | 0.85 s | 16 s | 41 s | 18× | 48× |
 | Schlögl | $10^{9}$ | 0.17 s | 81 s | 79 s | 493× | 475× |
+| Phase clock | $10^{7}$ | 0.19 s | 39 s | 9.7 s | 198× | 50× |
 
 Except on the telegraph model, leapex's batches still grow like $\sqrt{n}$ (figure below), and on the
-stiff dimerization, colloidal aggregation and the Schlögl model its lead over rebop grows like
+stiff dimerization, colloidal aggregation, the Schlögl model and the phase clock its lead over rebop grows like
 $\sqrt{n}$, as on the five CRNs of the batss paper. Stiffness does not shorten the batches: at
 $n = 10^6$, one run at each stiffness gives 171 to 176 reactions per batch whether the fast rate constants
 are multiplied by 0.001 or by 10, so leapex simulates every fast reaction, as an exact method must, but
@@ -196,6 +210,16 @@ works below), and the fewer molecules a reaction's reactants have, the looser it
 about $0.045\sqrt{n}$ reactions on the lattice, whose 100 voxels hold about $n/100$ molecules each, and
 $0.04\sqrt{n}$ on colloidal aggregation, whose larger clusters are rare, against $0.17\sqrt{n}$ and
 $0.21\sqrt{n}$ on the stiff dimerization and the Schlögl model.
+
+On the phase clock, batches hold about $0.06\sqrt{n}$ reactions. The single leader molecule does not by itself make
+leapex take Gillespie steps; leapex takes them only right after each advance of the leader, while the new phase has few
+followers and its epidemic reactions make up most of the total propensity. From $n = 10^7$ on, that is about 7% of
+the simulated time but less than $10^{-5}$ of the reactions and under 0.5% of the run time. The bounds treat the 7
+leader species separately, so each of the six with count 0 gets an upper bound of about $N$ during a batch of
+length $N$; the leader's reactions account for about 36% of the slack between the bounds, and with the follower
+phases of count 0, about 90% of the exceptional attempts execute no reaction. Bounds that used the fact that
+there is one leader would make batches at most about 1.25 times longer. The details are in
+[`examples/phase_clock.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/phase_clock.ipynb).
 
 ![leapex's reactions per batch vs n on CRNs that are hard for other methods](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/benchmark/data/challenges/reactions_per_batch.png)
 
@@ -326,10 +350,13 @@ lists the differences).
   reactions): checked against the authors' ODE model and its fit to their data, simulated at small volumes, and timed.
   On one core, leapex simulates it in real time up to about 0.4 nL, and the simplified model of ppsim's example
   (which ppsim can also simulate) up to about 90 µL (`python benchmark/run_dsd_realtime.py` regenerates the timings).
+* [`examples/phase_clock.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/phase_clock.ipynb):
+  the leader-driven phase clock of Angluin, Aspnes and Eisenstat, a CRN with a single leader molecule: how much of
+  it leapex simulates with Gillespie steps, what limits the length of its batches, and a check against rebop.
 * [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb): run time of leapex vs batss vs rebop on those
   CRNs, from $n = 10^2$ to $10^{10}$ (`python benchmark/run_benchmarks.py` regenerates the data).
 * [`benchmark/data/challenges/summary.md`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/data/challenges/summary.md):
-  run times on the five CRNs that are hard for other methods, with leapex's reactions per batch
+  run times on the six CRNs that are hard for other methods, with leapex's reactions per batch
   (`python benchmark/run_challenges.py --suite n` regenerates the data and the figure, in about an hour).
 
 ## Installation
@@ -365,3 +392,9 @@ $10^4$, many intermediate stops), and against an independent Gillespie implement
 [`scripts/mutation_test.py`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/scripts/mutation_test.py) checks that these tests catch deliberately
 introduced subtle bugs (e.g. an attempt rate 2% too high, bounds valid for one reaction too few, an
 off-by-one in an attempt count): every mutant is caught.
+
+For example, here are $10^5$ runs each of leapex and rebop on dimerization $`2M \rightleftharpoons D`$ from
+$`\#M = 1000`$ (large enough that leapex takes batches), with the exact distribution of $`\#D`$ at time 0.5
+(made by [`scripts/make_rebop_histogram.py`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/scripts/make_rebop_histogram.py)):
+
+![Histograms of #D at time 0.5 from leapex and rebop, side by side, both matching the exact distribution](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/images/leapex_vs_rebop.svg)

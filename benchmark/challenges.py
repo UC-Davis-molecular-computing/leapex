@@ -190,6 +190,47 @@ def _schlogl(pkg: ModuleType, n: int) -> CRNDefinition:
     return rxns, {a: third, b: third, x: n - 2 * third}
 
 
+def phase_ahead(j: int, i: int, phases: int) -> bool:
+    """Whether phase j is ahead of phase i on the circle of ``phases`` phases: 1 <= (j - i) mod phases
+    <= (phases - 1) // 2."""
+    return 1 <= (j - i) % phases <= (phases - 1) // 2
+
+
+def _phase_clock(phases: int) -> Build:
+    """Leader-driven phase clock (Angluin, Aspnes & Eisenstat 2006, "Fast computation by population
+    protocols with a leader"): one leader L_i and n - 1 followers F_i, each in a phase i mod ``phases``,
+    all starting in phase 0, every rate constant 1:
+
+    * F_i + F_j -> 2 F_j for j ahead of i (followers adopt the later phase),
+    * L_i + F_j -> L_i + F_i for i ahead of j (so does a follower that meets the leader),
+    * L_i + F_i -> L_{i+1} + F_{i+1} + C (the leader advances when it meets a follower in its own phase).
+
+    "Ahead" is the circular comparison of :func:`phase_ahead`. C counts the leader's advances; it is
+    never a reactant, so it affects no propensity. The leader waits until most followers have reached
+    its phase, so a phase lasts about ln n + O(1) time units and takes about n reactions.
+
+    The leader is a single molecule whose species changes at every advance: the propensities of its
+    reactions are about 1, against about n for the epidemic reactions between two follower phases.
+    """
+
+    def build(pkg: ModuleType, n: int) -> CRNDefinition:
+        """The phase clock with n agents: the leader and n - 1 followers, all in phase 0."""
+        fs = pkg.species(" ".join(f"F{i}" for i in range(phases)))
+        ls = pkg.species(" ".join(f"L{i}" for i in range(phases)))
+        (c,) = pkg.species("C")
+        rxns = []
+        for i in range(phases):
+            for j in range(phases):
+                if phase_ahead(j, i, phases):
+                    rxns.append((fs[i] + fs[j] >> 2 * fs[j]).k(1))
+                    rxns.append((ls[j] + fs[i] >> ls[j] + fs[j]).k(1))
+            nxt = (i + 1) % phases
+            rxns.append((ls[i] + fs[i] >> ls[nxt] + fs[nxt] + c).k(1))
+        return rxns, {fs[0]: n - 1, ls[0]: 1}
+
+    return build
+
+
 @dataclass(frozen=True)
 class Family:
     """A family of challenge CRNs with one parameter that sets how hard it is, and how to benchmark it."""
@@ -298,6 +339,18 @@ FAMILIES: list[Family] = [
         lambda _: _schlogl,
         end_time=1.0,
         trajectory_end_time=10.0,
+    ),
+    Family(
+        "phase-clock",
+        "Leader-driven phase clock",
+        "one leader molecule, whose reactions have propensity ~1, advances m phases spread by epidemics",
+        _phase_clock,
+        # about ln n + 1 time units per phase: from 15 phases at n = 10^2 to 3 at 10^12
+        end_time=100.0,
+        trajectory_end_time=100.0,
+        symbol="m",
+        param_label="phases m",
+        default=7,
     ),
 ]
 
@@ -410,6 +463,7 @@ CHECK_N = {
     "lattice-diffusion": 1000,
     "colloidal-aggregation": 1000,
     "schlogl": 750,  # exactly the classic system
+    "phase-clock": 300,
 }
 
 

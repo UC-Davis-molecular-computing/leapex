@@ -1,6 +1,6 @@
 platform: Windows-11-10.0.26300-SP0
 processor: AMD Ryzen 9 7940HS w/ Radeon 780M Graphics (16 logical CPUs)
 python: 3.12.3
-leapex: 0.1.0
+leapex: 0.2.0
 batss: 1.0.4
 rebop: 0.9.1

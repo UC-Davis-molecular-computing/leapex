@@ -149,7 +149,11 @@ to Gillespie steps ("Gillespie steps where batches would be short").
 attempts do nothing, is *uniformization*, a standard exact construction for continuous-time Markov chains. Batching changes
 only the order in which the random choices are sampled, not their joint distribution, and stopping at a
 prescribed time is handled exactly as well (§4). Nothing is approximated, and nothing is rejected and
-retried.
+retried. Empirically, leapex and rebop (Gillespie's direct method) sample the same distribution: here are
+$10^5$ runs of each on dimerization $`2M \rightleftharpoons D`$ from $`\#M = 1000`$, with the exact distribution
+from the chemical master equation (made by `scripts/make_rebop_histogram.py`):
+
+![Histograms of #D at time 0.5 from leapex and rebop, side by side, both matching the exact distribution](https://raw.githubusercontent.com/UC-Davis-molecular-computing/leapex/main/images/leapex_vs_rebop.svg)
 
 ## 1. Model and conventions
 

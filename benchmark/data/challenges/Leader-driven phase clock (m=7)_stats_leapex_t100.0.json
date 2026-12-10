@@ -1,0 +1,122 @@
+{
+ "100": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 2051,
+  "exceptional_attempts": 0,
+  "exceptional_reactions": 0,
+  "gillespie_steps": 2051,
+  "no_reaction_attempts": 0,
+  "reactions": 2051,
+  "typical_reactions": 0
+ },
+ "1000": {
+  "batch_length_sum": 0,
+  "batches": 0,
+  "bound_recomputations": 0,
+  "direct_steps": 14646,
+  "exceptional_attempts": 0,
+  "exceptional_reactions": 0,
+  "gillespie_steps": 14646,
+  "no_reaction_attempts": 0,
+  "reactions": 14646,
+  "typical_reactions": 0
+ },
+ "10000": {
+  "batch_length_sum": 131992,
+  "batches": 9915,
+  "bound_recomputations": 0,
+  "direct_steps": 13728,
+  "exceptional_attempts": 6467,
+  "exceptional_reactions": 734,
+  "gillespie_steps": 19460,
+  "no_reaction_attempts": 5733,
+  "reactions": 98625,
+  "typical_reactions": 78431
+ },
+ "100000": {
+  "batch_length_sum": 1420450,
+  "batches": 42611,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 27221,
+  "exceptional_reactions": 3896,
+  "gillespie_steps": 24189,
+  "no_reaction_attempts": 23325,
+  "reactions": 907489,
+  "typical_reactions": 879404
+ },
+ "1000000": {
+  "batch_length_sum": 12628287,
+  "batches": 124395,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 78834,
+  "exceptional_reactions": 11244,
+  "gillespie_steps": 68454,
+  "no_reaction_attempts": 67590,
+  "reactions": 7995659,
+  "typical_reactions": 7915961
+ },
+ "10000000": {
+  "batch_length_sum": 94011125,
+  "batches": 300329,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 189821,
+  "exceptional_reactions": 19878,
+  "gillespie_steps": 170807,
+  "no_reaction_attempts": 169943,
+  "reactions": 59568439,
+  "typical_reactions": 59377754
+ },
+ "100000000": {
+  "batch_length_sum": 862046799,
+  "batches": 893010,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 564779,
+  "exceptional_reactions": 65188,
+  "gillespie_steps": 500455,
+  "no_reaction_attempts": 499591,
+  "reactions": 545079929,
+  "typical_reactions": 544514286
+ },
+ "1000000000": {
+  "batch_length_sum": 6363107269,
+  "batches": 2129490,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 1346046,
+  "exceptional_reactions": 131896,
+  "gillespie_steps": 1215014,
+  "no_reaction_attempts": 1214150,
+  "reactions": 4023858915,
+  "typical_reactions": 4022512005
+ },
+ "10000000000": {
+  "batch_length_sum": 63271223697,
+  "batches": 6571908,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 4153911,
+  "exceptional_reactions": 395005,
+  "gillespie_steps": 3759770,
+  "no_reaction_attempts": 3758906,
+  "reactions": 39997450161,
+  "typical_reactions": 39993295386
+ },
+ "100000000000": {
+  "batch_length_sum": 571402785099,
+  "batches": 18616694,
+  "bound_recomputations": 0,
+  "direct_steps": 864,
+  "exceptional_attempts": 11767455,
+  "exceptional_reactions": 1147141,
+  "gillespie_steps": 10621178,
+  "no_reaction_attempts": 10620314,
+  "reactions": 361191211908,
+  "typical_reactions": 361179443589
+ }
+}

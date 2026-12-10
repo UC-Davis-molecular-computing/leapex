@@ -49,5 +49,15 @@
 | Schlögl                           |   10000000000 |    0.6224    | nan         | nan         |          nan      |          nan      |                2.073e+04 |                        3.14e-09  |
 | Schlögl                           |  100000000000 |    1.619     | nan         | nan         |          nan      |          nan      |                6.56e+04  |                        3.14e-10  |
 | Schlögl                           | 1000000000000 |    4.883     | nan         | nan         |          nan      |          nan      |                2.074e+05 |                        3.14e-11  |
+| Leader-driven phase clock (m=7)   |           100 |    0.0002445 |   0.002687  |   0.0002629 |           10.99   |            1.075  |              nan         |                        1         |
+| Leader-driven phase clock (m=7)   |          1000 |    0.00157   |   0.01082   |   0.001874  |            6.892  |            1.193  |              nan         |                        1         |
+| Leader-driven phase clock (m=7)   |         10000 |    0.00926   |   0.04881   |   0.01276   |            5.271  |            1.378  |                8.562     |                        0.1392    |
+| Leader-driven phase clock (m=7)   |        100000 |    0.02802   |   0.3691    |   0.09306   |           13.17   |            3.321  |               21.28      |                        0.0009521 |
+| Leader-driven phase clock (m=7)   |       1000000 |    0.07541   |   3.201     |   0.8134    |           42.45   |           10.79   |               64.27      |                        0.0001081 |
+| Leader-driven phase clock (m=7)   |      10000000 |    0.1948    |  38.6       |   9.735     |          198.2    |           49.97   |              198.3       |                        1.45e-05  |
+| Leader-driven phase clock (m=7)   |     100000000 |    0.8913    | nan         |  86.61      |          nan      |           97.18   |              610.4       |                        1.585e-06 |
+| Leader-driven phase clock (m=7)   |    1000000000 |    2.976     | nan         | nan         |          nan      |          nan      |             1890         |                        2.147e-07 |
+| Leader-driven phase clock (m=7)   |   10000000000 |    8.865     | nan         | nan         |          nan      |          nan      |             6086         |                        2.16e-08  |
+| Leader-driven phase clock (m=7)   |  100000000000 |   25.28      | nan         | nan         |          nan      |          nan      |                1.94e+04  |                        2.392e-09 |
 
 * Telegraph gene expression: every run time (also in the parameter sweeps) is the mean of 10 independent runs; leapex's work columns are those of the last of them.
