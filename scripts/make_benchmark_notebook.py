@@ -157,7 +157,7 @@ for spec in SPECS:
             'CRN': spec.name, 'n': n, 'reactions': s['reactions'], 'batches': s['batches'],
             'reactions/batch': batched / s['batches'] if s['batches'] else np.nan,
             'Gillespie-step fraction': s.get('direct_steps', 0) / max(s['reactions'], 1),
-            'exceptional rings/batch': s['exceptional_rings'] / s['batches'] if s['batches'] else np.nan,
+            'exceptional attempts/batch': s['exceptional_attempts'] / s['batches'] if s['batches'] else np.nan,
             'ns/reaction': 1e9 * runtimes.get(n, np.nan) / max(s['reactions'], 1),
         })
 pd.DataFrame(rows)

@@ -47,11 +47,11 @@ SAMPLES = 40_000
 
 # (label, Simulation keyword arguments)
 SETTINGS: list[tuple[str, dict[str, Any]]] = [
-    ("default", {}),  # adaptive L, switching to Gillespie steps when batches would be short
-    ("batches only", {"direct_threshold": 0}),  # adaptive L, never Gillespie steps
-    ("L=2", {"batch_length": 2}),
-    ("L=9", {"batch_length": 9}),
-    ("L=10000", {"batch_length": 10_000}),
+    ("default", {}),  # adaptive N, switching to Gillespie steps when batches would be short
+    ("batches only", {"direct_threshold": 0}),  # adaptive N, never Gillespie steps
+    ("N=2", {"batch_length": 2}),
+    ("N=9", {"batch_length": 9}),
+    ("N=10000", {"batch_length": 10_000}),
     ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
     ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
 ]
@@ -59,9 +59,9 @@ SETTINGS: list[tuple[str, dict[str, Any]]] = [
 # Work counters each setting must have exercised (checked after sampling).
 EXPECTED_COUNTERS: dict[str, Callable[[dict[str, int]], bool]] = {
     "batches only": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
-    "L=2": lambda st: st["batches"] > 0 and st["exceptional_rings"] > 0 and st["direct_steps"] == 0,
-    "L=9": lambda st: st["batches"] > 0 and st["dummies"] > 0 and st["direct_steps"] == 0,
-    "L=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "N=2": lambda st: st["batches"] > 0 and st["exceptional_attempts"] > 0 and st["direct_steps"] == 0,
+    "N=9": lambda st: st["batches"] > 0 and st["no_reaction_attempts"] > 0 and st["direct_steps"] == 0,
+    "N=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
     "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
 }
 
@@ -153,7 +153,7 @@ class TestClosedForms(ExactnessTestCase):
         )
         default = stats[0]
         self.assertGreater(default["batches"], samples)
-        # the initial ramp (L = 1, 2, 4) takes at most 3 blocks of 32 Gillespie steps per sample; more
+        # the initial ramp (N = 1, 2, 4) takes at most 3 blocks of 32 Gillespie steps per sample; more
         # than that means the run switched back into direct mode after batching
         self.assertGreater(default["direct_steps"], 96 * samples)
 
@@ -183,7 +183,7 @@ class TestClosedForms(ExactnessTestCase):
         # one reaction at a time is slow here (~1e4 reactions per sample), so only batched settings
         settings = [
             ("default", {}),
-            ("L=200", {"batch_length": 200}),
+            ("N=200", {"batch_length": 200}),
             ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
         ]
         self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
@@ -276,7 +276,7 @@ class TestExactStoppingTimes(unittest.TestCase):
         for label, kwargs in [
             ("default", {}),
             ("batches only", {"direct_threshold": 0}),
-            ("L=30", {"batch_length": 30}),
+            ("N=30", {"batch_length": 30}),
             ("target=8", {"target_exceptions": 8, "direct_threshold": 0}),
         ]:
             with self.subTest(setting=label):

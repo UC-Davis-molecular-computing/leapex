@@ -69,8 +69,8 @@ impl LeapexSimulator {
     ) -> PyResult<Self> {
         let mut params =
             Params { target_exceptions, fixed_batch_length: batch_length, direct_threshold, ..Params::default() };
-        if let Some(max_l) = max_batch_length {
-            params.max_batch_length = max_l;
+        if let Some(max_n) = max_batch_length {
+            params.max_batch_length = max_n;
         }
         let num_species = init_config.len();
         let inner = Simulator::new(num_species, &reactions, init_config, seed, params).map_err(value_error)?;
@@ -200,7 +200,7 @@ impl LeapexSimulator {
         self.inner.crn.num_reactions()
     }
 
-    /// Target for ``L * delta``, the expected number of exceptional attempts per batch.
+    /// Target for ``N * delta``, the expected number of exceptional attempts per batch.
     #[getter]
     fn target_exceptions(&self) -> f64 {
         self.inner.params.target_exceptions
@@ -213,7 +213,7 @@ impl LeapexSimulator {
         self.inner.set_params(params).map_err(value_error)
     }
 
-    /// Upper limit on the batch length ``L``.
+    /// Upper limit on the batch length ``N``.
     #[getter]
     fn max_batch_length(&self) -> u64 {
         self.inner.params.max_batch_length
@@ -226,7 +226,7 @@ impl LeapexSimulator {
         self.inner.set_params(params).map_err(value_error)
     }
 
-    /// Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice.
+    /// Fixed batch length ``N`` for every batch, or ``None`` for the adaptive choice.
     #[getter]
     fn batch_length(&self) -> Option<u64> {
         self.inner.params.fixed_batch_length
@@ -302,10 +302,10 @@ impl LeapexSimulator {
         let mut d = std::collections::BTreeMap::new();
         d.insert("batches", s.batches);
         d.insert("reactions", s.reactions);
-        d.insert("guaranteed_reactions", s.guaranteed_reactions);
-        d.insert("exceptional_rings", s.exceptional_rings);
+        d.insert("typical_reactions", s.typical_reactions);
+        d.insert("exceptional_attempts", s.exceptional_attempts);
         d.insert("exceptional_reactions", s.exceptional_reactions);
-        d.insert("dummies", s.dummies);
+        d.insert("no_reaction_attempts", s.no_reaction_attempts);
         d.insert("gillespie_steps", s.gillespie_steps);
         d.insert("direct_steps", s.direct_steps);
         d.insert("bound_recomputations", s.bound_recomputations);

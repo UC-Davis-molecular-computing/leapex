@@ -1,7 +1,7 @@
 //! leapex: exact batched stochastic simulation of chemical reaction networks.
 //!
 //! The algorithm (specified in ALGORITHM.md) dominates every reaction's propensity by constant
-//! lower and upper bounds valid for a whole batch of up to `L` reactions. Attempts happen at the
+//! lower and upper bounds valid for a whole batch of up to `N` reactions. Attempts happen at the
 //! upper bound's total rate, and *typical* attempts execute reactions with constant,
 //! state-independent probabilities, so a geometric number of them can be sampled at once with a
 //! single multinomial; the first *exceptional* attempt is handled individually in the

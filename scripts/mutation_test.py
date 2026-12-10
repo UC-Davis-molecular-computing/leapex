@@ -38,66 +38,66 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     (
         "straddle_fraction_skewed",
         "src/simulator.rs",
-        "let fraction = ((t_end - self.time) / ring_time).clamp(0.0, 1.0);",
-        "let fraction = ((t_end - self.time) / ring_time).clamp(0.0, 1.0).powf(1.1);",
+        "let fraction = ((t_end - self.time) / attempt_time).clamp(0.0, 1.0);",
+        "let fraction = ((t_end - self.time) / attempt_time).clamp(0.0, 1.0).powf(1.1);",
         "attempt times before attempt k are not quite uniform",
     ),
     (
-        "one_ring_too_few",
+        "one_attempt_too_few",
         "src/simulator.rs",
-        "if at_least_l { (l, false) } else { (g + 1, true) }",
-        "if at_least_l { (l, false) } else { (g.max(1), true) }",
+        "if at_least_n { (n, false) } else { (g + 1, true) }",
+        "if at_least_n { (n, false) } else { (g.max(1), true) }",
         "the exceptional attempt is attempt G (not G+1): one attempt too few in the batch time",
     ),
     (
-        "extra_guaranteed_reaction",
+        "extra_typical_attempt",
         "src/simulator.rs",
-        "let guaranteed = if exceptional { k - 1 } else { k };",
-        "let guaranteed = if exceptional && k > 1 { k - 1 } else { k };",
+        "let typical = if exceptional { k - 1 } else { k };",
+        "let typical = if exceptional && k > 1 { k - 1 } else { k };",
         "a batch whose first attempt is exceptional gets an extra typical attempt before it",
     ),
     (
-        "clock_two_percent_fast",
+        "attempt_rate_two_percent_fast",
         "src/simulator.rs",
-        "let ring_time = erlang(&mut self.rng, k, u);",
-        "let ring_time = erlang(&mut self.rng, k, u * 1.02);",
+        "let attempt_time = erlang(&mut self.rng, k, u);",
+        "let attempt_time = erlang(&mut self.rng, k, u * 1.02);",
         "the attempt rate is 2% too high",
     ),
     (
         "too_few_exceptions",
         "src/simulator.rs",
-        "let (g, at_least_l) = geometric_capped(&mut self.rng, d / u, l);",
-        "let (g, at_least_l) = geometric_capped(&mut self.rng, 0.8 * d / u, l);",
+        "let (g, at_least_n) = geometric_capped(&mut self.rng, d / u, n);",
+        "let (g, at_least_n) = geometric_capped(&mut self.rng, 0.8 * d / u, n);",
         "exceptional attempts sampled 20% too rarely",
     ),
     (
         "bounds_one_reaction_short",
         "src/simulator.rs",
-        "            self.compute_bounds(l - 1);\n            let y = self.exceptions_per_batch(l);",
-        "            self.compute_bounds(l.saturating_sub(2));\n            let y = self.exceptions_per_batch(l);",
-        "adaptive bounds cover L-2 instead of L-1 reactions (invalid for the last attempt)",
+        "            self.compute_bounds(n - 1);\n            let y = self.exceptions_per_batch(n);",
+        "            self.compute_bounds(n.saturating_sub(2));\n            let y = self.exceptions_per_batch(n);",
+        "adaptive bounds cover N-2 instead of N-1 reactions (invalid for the last attempt)",
     ),
     (
         "fixed_bounds_one_reaction_short",
         "src/simulator.rs",
         "            self.compute_bounds(fixed - 1);",
         "            self.compute_bounds(fixed.saturating_sub(2));",
-        "fixed-L bounds cover L-2 instead of L-1 reactions (invalid for the last attempt)",
+        "fixed-N bounds cover N-2 instead of N-1 reactions (invalid for the last attempt)",
     ),
     (
         "recompute_keeps_long_batch",
         "src/simulator.rs",
-        "                l = shrunk.clamp(1, l - 1);\n"
+        "                n = shrunk.clamp(1, n - 1);\n"
         "                self.stats.bound_recomputations += 1;\n"
         "                continue;",
-        "                let shrunk = shrunk.clamp(1, l - 1);\n"
+        "                let shrunk = shrunk.clamp(1, n - 1);\n"
         "                self.compute_bounds(shrunk - 1);\n"
         "                self.stats.bound_recomputations += 1;\n"
-        "                return l;",
-        "after a bound recomputation the batch runs with the old, longer L but the shorter L's bounds",
+        "                return n;",
+        "after a bound recomputation the batch runs with the old, longer N but the shorter N's bounds",
     ),
     (
-        "exceptional_never_dummy",
+        "exceptional_never_no_reaction",
         "src/simulator.rs",
         "if v * self.diff[r] < above_lower {",
         "if v * self.diff[r] <= self.diff[r] {",
@@ -111,10 +111,10 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
         "exceptional acceptance uses u - a(x) instead of a(x) - l",
     ),
     (
-        "dummy_skips_wait",
+        "no_reaction_skips_wait",
         "src/simulator.rs",
-        "        self.stats.dummies += 1;\n        self.gillespie_step(t_end)",
-        "        self.stats.dummies += 1;\n"
+        "        self.stats.no_reaction_attempts += 1;\n        self.gillespie_step(t_end)",
+        "        self.stats.no_reaction_attempts += 1;\n"
         "        let a = self.crn.propensities(&self.config, &mut self.props);\n"
         "        if !(a > 0.0) { return Step::Silent; }\n"
         "        let r = categorical(&mut self.rng, &self.props, a);\n"

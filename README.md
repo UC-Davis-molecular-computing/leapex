@@ -304,7 +304,7 @@ lists the differences).
   it becomes silent.
 * **Snapshots** (`leapex.snapshot.StatePlotter`, `HistoryPlotter`, `TimeUpdate`) and `sim.snapshot_slider()`
   work as in batss.
-* **`sim.stats`** reports the work done: batches, reactions, exceptional attempts (`exceptional_rings`), and so on.
+* **`sim.stats`** reports the work done: batches, reactions, exceptional attempts (`exceptional_attempts`), and so on.
 * Reactions with no net change (e.g. $A \to A$, $A + B \to A + B$) or with rate constant 0 cannot change
   the configuration, so they are not simulated or counted.
 * Mass-action rate units (`.k(..., units=RateConstantUnits.mass_action)`) are converted for reactions of

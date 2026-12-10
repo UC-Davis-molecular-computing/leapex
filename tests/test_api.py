@@ -503,22 +503,22 @@ class TestErrors(unittest.TestCase):
 class TestRustSimulator(unittest.TestCase):
     """The Rust LeapexSimulator directly: propensity bounds, batch lengths, extreme counts."""
     def test_propensity_bounds(self) -> None:
-        """Propensity bounds over L - 1 reactions match hand-computed values."""
+        """Propensity bounds over N - 1 reactions match hand-computed values."""
         # A + B -> 2B (c = 0.5), A -> 0 (c = 2), from A = 10, B = 4
         rust = LeapexSimulator([10, 4], [([0, 1], [1, 1], 0.5), ([0], [], 2.0)], seed=1)
         lower, upper = rust.propensity_bounds(1)
         self.assertEqual(lower, upper)
         self.assertEqual([0.5 * 10 * 4, 2.0 * 10], lower)
-        # L = 4 (h = 3): A in [7, 10], B in [4, 7]
+        # N = 4 (h = 3): A in [7, 10], B in [4, 7]
         lower, upper = rust.propensity_bounds(4)
         self.assertEqual([0.5 * 7 * 4, 2.0 * 7], lower)
         self.assertEqual([0.5 * 10 * 7, 2.0 * 10], upper)
-        # L = 100: A can reach 0
+        # N = 100: A can reach 0
         lower, upper = rust.propensity_bounds(100)
         self.assertEqual([0.0, 0.0], lower)
 
     def test_bounds_hold_along_trajectories(self) -> None:
-        """l <= a(x) <= u in every configuration reachable within L - 1 reactions.
+        """l <= a(x) <= u in every configuration reachable within N - 1 reactions.
 
         Walks pick uniformly among the *applicable* reactions (not by propensity), so unlikely but
         reachable configurations are visited too."""

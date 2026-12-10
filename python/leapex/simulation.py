@@ -149,13 +149,13 @@ class Simulation:
                 This must be a valid string to pass as unit to pandas.to_timedelta.
 
             target_exceptions: Tuning parameter of the batched algorithm (it never affects
-                correctness): the batch length ``L`` is chosen so that the expected number of
-                exceptional attempts among ``L`` attempts is about this value. Defaults to 1.
+                correctness): the batch length ``N`` is chosen so that the expected number of
+                exceptional attempts among ``N`` attempts is about this value. Defaults to 1.
 
-            max_batch_length: Optional upper limit on the batch length ``L`` (at most ``2**40``, the
+            max_batch_length: Optional upper limit on the batch length ``N`` (at most ``2**40``, the
                 default).
 
-            batch_length: If given, every batch uses exactly this ``L`` (between 1 and ``2**40``)
+            batch_length: If given, every batch uses exactly this ``N`` (between 1 and ``2**40``)
                 instead of choosing it adaptively (for testing; any value is correct, but most are slow).
 
             direct_threshold: Tuning parameter (it never affects correctness): while the expected
@@ -424,9 +424,9 @@ class Simulation:
         """
         Counters describing the work the simulator has done so far: number of batches, reactions
         (in total, and by route: typical attempts, exceptional attempts, Gillespie steps after
-        attempts with no reaction), and so on. The keys ``guaranteed_reactions``,
-        ``exceptional_rings`` and ``dummies`` keep older names: they count the reactions of typical
-        attempts, the exceptional attempts, and the exceptional attempts with no reaction.
+        attempts with no reaction), and so on. ``typical_reactions`` counts the reactions of typical
+        attempts, ``exceptional_attempts`` the exceptional attempts, and ``no_reaction_attempts``
+        the exceptional attempts that executed no reaction.
         """
         return dict(self.simulator.stats())
 

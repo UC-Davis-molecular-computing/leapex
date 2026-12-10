@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn geometric_cap_probability() {
-        // Pr[G >= L] = (1-p)^L
+        // Pr[G >= N] = (1-p)^N
         let mut rng = SmallRng::seed_from_u64(9);
         let (p, cap, n) = (0.02, 30u64, 200_000);
         let mut capped = 0;

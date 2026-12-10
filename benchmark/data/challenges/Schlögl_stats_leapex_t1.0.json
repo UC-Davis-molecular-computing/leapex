@@ -4,11 +4,11 @@
   "batches": 0,
   "bound_recomputations": 0,
   "direct_steps": 446,
-  "dummies": 0,
+  "no_reaction_attempts": 0,
   "exceptional_reactions": 0,
-  "exceptional_rings": 0,
+  "exceptional_attempts": 0,
   "gillespie_steps": 446,
-  "guaranteed_reactions": 0,
+  "typical_reactions": 0,
   "reactions": 446
  },
  "1000": {
@@ -16,11 +16,11 @@
   "batches": 366,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 131,
+  "no_reaction_attempts": 131,
   "exceptional_reactions": 109,
-  "exceptional_rings": 240,
+  "exceptional_attempts": 240,
   "gillespie_steps": 227,
-  "guaranteed_reactions": 2250,
+  "typical_reactions": 2250,
   "reactions": 2586
  },
  "10000": {
@@ -28,11 +28,11 @@
   "batches": 1456,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 489,
+  "no_reaction_attempts": 489,
   "exceptional_reactions": 476,
-  "exceptional_rings": 965,
+  "exceptional_attempts": 965,
   "gillespie_steps": 585,
-  "guaranteed_reactions": 29354,
+  "typical_reactions": 29354,
   "reactions": 30415
  },
  "100000": {
@@ -40,11 +40,11 @@
   "batches": 4597,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 1475,
+  "no_reaction_attempts": 1475,
   "exceptional_reactions": 1454,
-  "exceptional_rings": 2929,
+  "exceptional_attempts": 2929,
   "gillespie_steps": 1571,
-  "guaranteed_reactions": 298135,
+  "typical_reactions": 298135,
   "reactions": 301160
  },
  "1000000": {
@@ -52,11 +52,11 @@
   "batches": 14819,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 4783,
+  "no_reaction_attempts": 4783,
   "exceptional_reactions": 4683,
-  "exceptional_rings": 9466,
+  "exceptional_attempts": 9466,
   "gillespie_steps": 4879,
-  "guaranteed_reactions": 3072906,
+  "typical_reactions": 3072906,
   "reactions": 3082468
  },
  "10000000": {
@@ -64,11 +64,11 @@
   "batches": 46680,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 14854,
+  "no_reaction_attempts": 14854,
   "exceptional_reactions": 14789,
-  "exceptional_rings": 29643,
+  "exceptional_attempts": 29643,
   "gillespie_steps": 14950,
-  "guaranteed_reactions": 30467947,
+  "typical_reactions": 30467947,
   "reactions": 30497686
  },
  "100000000": {
@@ -76,11 +76,11 @@
   "batches": 147601,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 46583,
+  "no_reaction_attempts": 46583,
   "exceptional_reactions": 46946,
-  "exceptional_rings": 93529,
+  "exceptional_attempts": 93529,
   "gillespie_steps": 46679,
-  "guaranteed_reactions": 305418996,
+  "typical_reactions": 305418996,
   "reactions": 305512621
  },
  "1000000000": {
@@ -88,11 +88,11 @@
   "batches": 466112,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 146987,
+  "no_reaction_attempts": 146987,
   "exceptional_reactions": 147693,
-  "exceptional_rings": 294680,
+  "exceptional_attempts": 294680,
   "gillespie_steps": 147083,
-  "guaranteed_reactions": 3057198835,
+  "typical_reactions": 3057198835,
   "reactions": 3057493611
  },
  "10000000000": {
@@ -100,11 +100,11 @@
   "batches": 1474626,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 465593,
+  "no_reaction_attempts": 465593,
   "exceptional_reactions": 466812,
-  "exceptional_rings": 932405,
+  "exceptional_attempts": 932405,
   "gillespie_steps": 465689,
-  "guaranteed_reactions": 30573361489,
+  "typical_reactions": 30573361489,
   "reactions": 30574293990
  },
  "100000000000": {
@@ -112,11 +112,11 @@
   "batches": 4661175,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 1473139,
+  "no_reaction_attempts": 1473139,
   "exceptional_reactions": 1471245,
-  "exceptional_rings": 2944384,
+  "exceptional_attempts": 2944384,
   "gillespie_steps": 1473235,
-  "guaranteed_reactions": 305757672163,
+  "typical_reactions": 305757672163,
   "reactions": 305760616643
  },
  "1000000000000": {
@@ -124,11 +124,11 @@
   "batches": 14744141,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 4660380,
+  "no_reaction_attempts": 4660380,
   "exceptional_reactions": 4658254,
-  "exceptional_rings": 9318634,
+  "exceptional_attempts": 9318634,
   "gillespie_steps": 4660476,
-  "guaranteed_reactions": 3057533542286,
+  "typical_reactions": 3057533542286,
   "reactions": 3057542861016
  }
 }

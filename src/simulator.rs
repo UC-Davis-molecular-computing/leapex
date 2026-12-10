@@ -9,12 +9,12 @@ use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capp
 /// Tuning parameters of the batched algorithm. None of them affects correctness.
 #[derive(Clone, Debug)]
 pub struct Params {
-    /// Target value `c` of `L * delta(L)`, the expected number of exceptional attempts among `L`
+    /// Target value `c` of `N * delta(N)`, the expected number of exceptional attempts among `N`
     /// attempts. Larger values mean longer but more often truncated batches.
     pub target_exceptions: f64,
-    /// Upper limit on the maximum batch length `L`.
+    /// Upper limit on the maximum batch length `N`.
     pub max_batch_length: u64,
-    /// If set, every batch uses exactly this `L` (for testing); otherwise `L` is adaptive.
+    /// If set, every batch uses exactly this `N` (for testing); otherwise `N` is adaptive.
     pub fixed_batch_length: Option<u64>,
     /// Counts of typical attempts up to this size have their reactions sampled by individual
     /// categorical draws instead of sequential binomials.
@@ -39,15 +39,15 @@ impl Default for Params {
 }
 
 /// The largest allowed batch length `L_max = 2^40` (ALGORITHM.md §4): it keeps the sampler
-/// parameters (`n <= L` in every binomial, the gamma shape `k <= L`) in the range where integer
+/// parameters (`n <= N` in every binomial, the gamma shape `k <= N`) in the range where integer
 /// conversions to `f64` are exact and the samplers' accuracy is established. Batches of `2^40`
 /// reactions already amortize the per-batch cost completely, so nothing is gained beyond it.
 pub const MAX_BATCH_LENGTH: u64 = 1 << 40;
 
-/// When `L * delta` exceeds `RECOMPUTE_FACTOR * target_exceptions`, the bounds are recomputed
-/// with a smaller `L` before the batch is run.
+/// When `N * delta` exceeds `RECOMPUTE_FACTOR * target_exceptions`, the bounds are recomputed
+/// with a smaller `N` before the batch is run.
 const RECOMPUTE_FACTOR: f64 = 3.0;
-/// The suggested `L` grows by at most this factor from one batch to the next.
+/// The suggested `N` grows by at most this factor from one batch to the next.
 const MAX_GROWTH: f64 = 2.0;
 /// Default for [`Params::direct_threshold`]: a batch costs about as much as this many Gillespie
 /// steps when it has few typical attempts (measured on the benchmark CRNs).
@@ -66,20 +66,20 @@ pub struct Stats {
     /// Real reactions executed, by any route.
     pub reactions: u64,
     /// Reactions executed by typical attempts (bulk multinomial samples).
-    pub guaranteed_reactions: u64,
+    pub typical_reactions: u64,
     /// Exceptional attempts processed.
-    pub exceptional_rings: u64,
+    pub exceptional_attempts: u64,
     /// Exceptional attempts that executed a reaction directly.
     pub exceptional_reactions: u64,
     /// Exceptional attempts that executed no reaction (each followed by one Gillespie step).
-    pub dummies: u64,
+    pub no_reaction_attempts: u64,
     /// Gillespie direct-method steps (after attempts with no reaction, or in direct-method mode).
     pub gillespie_steps: u64,
     /// Gillespie steps taken in direct-method mode (see [`Params::direct_threshold`]).
     pub direct_steps: u64,
     /// Extra bound computations made because the suggested batch length was much too long.
     pub bound_recomputations: u64,
-    /// Sum over batches of the batch length bound `L` (for the mean `L`).
+    /// Sum over batches of the batch length bound `N` (for the mean `N`).
     pub batch_length_sum: u64,
 }
 
@@ -120,7 +120,7 @@ pub struct Simulator {
     /// the bounds are evaluated again.
     direct_mode: bool,
     direct_steps_left: u64,
-    /// Lower bound on `E[K] / L` valid whenever `L * delta <= RECOMPUTE_FACTOR * c`, i.e.
+    /// Lower bound on `E[K] / N` valid whenever `N * delta <= RECOMPUTE_FACTOR * c`, i.e.
     /// `(1 - e^{-Y}) / Y` with `Y = RECOMPUTE_FACTOR * target_exceptions` (derived from `params`).
     min_yield_per_length: f64,
     // Per-batch scratch space (allocated once; the hot loop does not allocate).
@@ -130,7 +130,7 @@ pub struct Simulator {
     diff: Vec<f64>,
     props: Vec<f64>,
     suffix: Vec<f64>,
-    bound_b: f64,
+    bound_l: f64,
     bound_d: f64,
 }
 
@@ -188,14 +188,14 @@ impl Simulator {
             diff: vec![0.0; m],
             props: vec![0.0; m],
             suffix: vec![0.0; m],
-            bound_b: 0.0,
+            bound_l: 0.0,
             bound_d: 0.0,
         })
     }
 
     /// `(1 - e^{-Y}) / Y` for `Y = RECOMPUTE_FACTOR * target_exceptions`: since
-    /// `E[K] = (1 - (1-delta)^L) / delta >= L (1 - e^{-y}) / y` and the right side decreases in
-    /// `y = L delta`, `E[K] >= L * min_yield` whenever `y <= Y`.
+    /// `E[K] = (1 - (1-delta)^N) / delta >= N (1 - e^{-y}) / y` and the right side decreases in
+    /// `y = N delta`, `E[K] >= N * min_yield` whenever `y <= Y`.
     fn min_yield(params: &Params) -> f64 {
         let y_max = RECOMPUTE_FACTOR * params.target_exceptions;
         -(-y_max).exp_m1() / y_max
@@ -232,9 +232,9 @@ impl Simulator {
                 params.max_batch_length
             ));
         }
-        if let Some(l) = params.fixed_batch_length {
-            if l == 0 || l > MAX_BATCH_LENGTH {
-                return Err(format!("batch_length must be between 1 and 2**40 = {MAX_BATCH_LENGTH}, got {l}"));
+        if let Some(n) = params.fixed_batch_length {
+            if n == 0 || n > MAX_BATCH_LENGTH {
+                return Err(format!("batch_length must be between 1 and 2**40 = {MAX_BATCH_LENGTH}, got {n}"));
             }
         }
         Ok(())
@@ -326,8 +326,8 @@ impl Simulator {
         RunStatus::Reached
     }
 
-    /// Chooses the batch length `L` for a batch starting now and leaves the bounds for that `L`
-    /// in `lo`, `hi`, `lower`, `diff`, `bound_b`, `bound_d`.
+    /// Chooses the batch length `N` for a batch starting now and leaves the bounds for that `N`
+    /// in `lo`, `hi`, `lower`, `diff`, `bound_l`, `bound_d`.
     ///
     /// The choice depends only on the current configuration and on earlier batches, never on
     /// randomness drawn for the coming batch, so it cannot bias the simulation.
@@ -337,43 +337,43 @@ impl Simulator {
             return fixed;
         }
         let c = self.params.target_exceptions;
-        let max_l = self.params.max_batch_length;
-        let mut l = self.next_batch_length.clamp(1, max_l);
+        let max_n = self.params.max_batch_length;
+        let mut n = self.next_batch_length.clamp(1, max_n);
         loop {
-            self.compute_bounds(l - 1);
-            let y = self.exceptions_per_batch(l);
-            if y > RECOMPUTE_FACTOR * c && l > 1 {
-                let shrunk = ((l as f64) * (c / y).sqrt()).floor() as u64;
-                l = shrunk.clamp(1, l - 1);
+            self.compute_bounds(n - 1);
+            let y = self.exceptions_per_batch(n);
+            if y > RECOMPUTE_FACTOR * c && n > 1 {
+                let shrunk = ((n as f64) * (c / y).sqrt()).floor() as u64;
+                n = shrunk.clamp(1, n - 1);
                 self.stats.bound_recomputations += 1;
                 continue;
             }
             let factor = if y > 0.0 { (c / y).sqrt().min(MAX_GROWTH) } else { MAX_GROWTH };
-            let suggestion = ((l as f64) * factor).round();
-            self.next_batch_length = if suggestion >= max_l as f64 { max_l } else { (suggestion as u64).max(1) };
-            return l;
+            let suggestion = ((n as f64) * factor).round();
+            self.next_batch_length = if suggestion >= max_n as f64 { max_n } else { (suggestion as u64).max(1) };
+            return n;
         }
     }
 
-    /// Expected number of real reactions in a batch of length `l` with the bounds currently stored:
-    /// `sum_{j<l} (1-delta)^j = (1 - (1-delta)^l) / delta` (no sampling needed).
+    /// Expected number of real reactions in a batch of length `n` with the bounds currently stored:
+    /// `sum_{j<n} (1-delta)^j = (1 - (1-delta)^n) / delta` (no sampling needed).
     #[inline]
-    fn expected_batch_reactions(&self, l: u64) -> f64 {
+    fn expected_batch_reactions(&self, n: u64) -> f64 {
         if !(self.bound_d > 0.0) {
-            return l as f64;
+            return n as f64;
         }
-        let delta = self.bound_d / (self.bound_b + self.bound_d);
+        let delta = self.bound_d / (self.bound_l + self.bound_d);
         if delta >= 1.0 {
             return 1.0;
         }
-        -((l as f64) * (-delta).ln_1p()).exp_m1() / delta
+        -((n as f64) * (-delta).ln_1p()).exp_m1() / delta
     }
 
-    /// `L * delta(L)` for the bounds currently stored.
+    /// `N * delta(N)` for the bounds currently stored.
     #[inline]
-    fn exceptions_per_batch(&self, l: u64) -> f64 {
+    fn exceptions_per_batch(&self, n: u64) -> f64 {
         if self.bound_d > 0.0 {
-            (l as f64) * (self.bound_d / (self.bound_b + self.bound_d))
+            (n as f64) * (self.bound_d / (self.bound_l + self.bound_d))
         } else {
             0.0
         }
@@ -381,23 +381,23 @@ impl Simulator {
 
     #[inline]
     fn compute_bounds(&mut self, h: u64) {
-        let (b, d) =
+        let (l, d) =
             self.crn.compute_bounds(&self.config, h, &mut self.lo, &mut self.hi, &mut self.lower, &mut self.diff);
-        self.bound_b = b;
+        self.bound_l = l;
         self.bound_d = d;
     }
 
-    /// Executes the reactions of `count` typical attempts: a `Multinomial(count, lower / B)`
+    /// Executes the reactions of `count` typical attempts: a `Multinomial(count, lower / L)`
     /// sample of reaction counts, applied to the configuration. Their order is irrelevant (see
     /// ALGORITHM.md §3).
-    fn apply_guaranteed(&mut self, count: u64) {
+    fn apply_typical(&mut self, count: u64) {
         if count == 0 {
             return;
         }
         self.stats.reactions += count;
-        self.stats.guaranteed_reactions += count;
-        let Simulator { crn, config, rng, lower, suffix, bound_b, params, .. } = self;
-        multinomial(rng, count, lower, *bound_b, suffix, params.small_multinomial_threshold, |r, s| {
+        self.stats.typical_reactions += count;
+        let Simulator { crn, config, rng, lower, suffix, bound_l, params, .. } = self;
+        multinomial(rng, count, lower, *bound_l, suffix, params.small_multinomial_threshold, |r, s| {
             crn.apply(r, config, s)
         });
     }
@@ -413,18 +413,18 @@ impl Simulator {
             self.direct_steps_left -= 1;
             return self.direct_step(t_end);
         }
-        let l = self.prepare_batch();
+        let n = self.prepare_batch();
         if self.direct_steps_enabled() {
             let threshold = if self.direct_mode {
                 self.params.direct_threshold * DIRECT_HYSTERESIS
             } else {
                 self.params.direct_threshold
             };
-            // After prepare_batch, y = L delta <= RECOMPUTE_FACTOR * c (or L = 1), and
-            // E[K] ~ L (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
+            // After prepare_batch, y = N delta <= RECOMPUTE_FACTOR * c (or N = 1), and
+            // E[K] ~ N (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
             // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a batch.
-            let clearly_long = (l as f64) * self.min_yield_per_length >= threshold;
-            if !clearly_long && self.expected_batch_reactions(l) < threshold {
+            let clearly_long = (n as f64) * self.min_yield_per_length >= threshold;
+            if !clearly_long && self.expected_batch_reactions(n) < threshold {
                 self.direct_mode = true;
                 self.direct_steps_left = DIRECT_BLOCK - 1;
                 return self.direct_step(t_end);
@@ -432,7 +432,7 @@ impl Simulator {
         }
         self.direct_mode = false;
         self.direct_steps_left = 0;
-        self.run_batch(l, t_end)
+        self.run_batch(n, t_end)
     }
 
     /// A Gillespie step taken in direct-method mode (counted in `stats.direct_steps` if it
@@ -446,48 +446,48 @@ impl Simulator {
         step
     }
 
-    /// One batch of the leapex algorithm (ALGORITHM.md §4) with batch length `l`, using the bounds
+    /// One batch of the leapex algorithm (ALGORITHM.md §4) with batch length `n`, using the bounds
     /// computed by [`Simulator::prepare_batch`].
-    fn run_batch(&mut self, l: u64, t_end: f64) -> Step {
-        let b = self.bound_b;
+    fn run_batch(&mut self, n: u64, t_end: f64) -> Step {
+        let l = self.bound_l;
         let d = self.bound_d;
-        if !(b > 0.0) && self.is_silent() {
+        if !(l > 0.0) && self.is_silent() {
             return Step::Silent;
         }
         self.stats.batches += 1;
-        self.stats.batch_length_sum = self.stats.batch_length_sum.saturating_add(l);
-        let u = b + d;
+        self.stats.batch_length_sum = self.stats.batch_length_sum.saturating_add(n);
+        let u = l + d;
 
         // Number k of attempts in this batch, and whether the last one is exceptional.
         let (k, exceptional) = if d > 0.0 {
-            let (g, at_least_l) = geometric_capped(&mut self.rng, d / u, l);
-            if at_least_l { (l, false) } else { (g + 1, true) }
+            let (g, at_least_n) = geometric_capped(&mut self.rng, d / u, n);
+            if at_least_n { (n, false) } else { (g + 1, true) }
         } else {
-            (l, false)
+            (n, false)
         };
 
         // Time of attempt k, and the exact stop if it falls after t_end.
-        let ring_time = erlang(&mut self.rng, k, u);
-        let new_time = self.time + ring_time;
+        let attempt_time = erlang(&mut self.rng, k, u);
+        let new_time = self.time + attempt_time;
         if !(new_time < t_end) {
-            // Conditioned on attempt k at ring_time, the earlier k-1 attempts are uniform on
-            // [0, ring_time]; those before t_end are all typical attempts.
-            let fraction = ((t_end - self.time) / ring_time).clamp(0.0, 1.0);
+            // Conditioned on attempt k at attempt_time, the earlier k-1 attempts are uniform on
+            // [0, attempt_time]; those before t_end are all typical attempts.
+            let fraction = ((t_end - self.time) / attempt_time).clamp(0.0, 1.0);
             let before = binomial(&mut self.rng, k - 1, fraction);
-            self.apply_guaranteed(before);
+            self.apply_typical(before);
             self.time = t_end;
             return Step::ReachedEnd;
         }
 
-        let guaranteed = if exceptional { k - 1 } else { k };
-        self.apply_guaranteed(guaranteed);
+        let typical = if exceptional { k - 1 } else { k };
+        self.apply_typical(typical);
         self.time = new_time;
         if !exceptional {
             return Step::Progress;
         }
 
         // The exceptional attempt, in the configuration reached by the typical attempts' reactions.
-        self.stats.exceptional_rings += 1;
+        self.stats.exceptional_attempts += 1;
         let r = categorical(&mut self.rng, &self.diff, d);
         let above_lower = self.crn.propensity_difference(r, &self.config, &self.lo);
         let v: f64 = self.rng.random();
@@ -500,7 +500,7 @@ impl Simulator {
 
         // No reaction: nothing happens at this attempt. By memorylessness the next real reaction
         // from here is one ordinary Gillespie step.
-        self.stats.dummies += 1;
+        self.stats.no_reaction_attempts += 1;
         self.gillespie_step(t_end)
     }
 
@@ -592,7 +592,7 @@ mod tests {
     }
 
     /// The controller's bound recomputation (y > 3c) normally triggers only after abrupt changes.
-    /// Force it at every batch start by suggesting a huge L after each reset: for n = 400 it shrinks
+    /// Force it at every batch start by suggesting a huge N after each reset: for n = 400 it shrinks
     /// 2^20 -> ~1024 -> ~32 before the batch runs, and A(t) must still be Binomial(n, e^{-t}).
     #[test]
     fn bound_recomputation_branch_is_exact() {

@@ -335,8 +335,8 @@ large counts make it slow. ODEs are fast, but they treat counts as continuous co
 what the small counts do. The [ppsim paper](https://arxiv.org/abs/2105.04702) (§4) discusses examples.
 
 Small counts can slow leapex down too. It keeps each batch short enough that the propensities, taken
-together, stay within narrow bounds: for a batch of up to $L$ reactions, the gaps between the propensities'
-upper and lower bounds add up to only about $1/L$ of the total propensity (§2 and §5 of
+together, stay within narrow bounds: for a batch of up to $N$ reactions, the gaps between the propensities'
+upper and lower bounds add up to only about $1/N$ of the total propensity (§2 and §5 of
 [ALGORITHM.md](../ALGORITHM.md)). A propensity that depends on a small count can change by a large factor
 within a few reactions, so its own bounds are wide. Wide bounds force short batches, and when a batch would
 hold fewer than about 5 reactions on average, leapex takes ordinary Gillespie steps instead (which are just
@@ -578,10 +578,10 @@ p = ax.legend(loc="upper center", ncol=2)
 md(r"""
 Every reaction was a Gillespie step: here leapex is no faster than Gillespie's algorithm (and a dedicated
 implementation such as rebop is somewhat faster). The gene's count is 0 or 1, but some reactions change it,
-and the bounds of a batch of $L$ reactions (§2 of [ALGORITHM.md](../ALGORITHM.md)) allow for each of its first
-$L - 1$ reactions changing it. So, with the gene on, a batch has to allow anything from 0 to $L$ active copies
-(for $L \ge 2$), and the transcription propensity anything from 0 to $10^6 L$. That gap alone is about $L/2$
-times the total propensity (about $2 \cdot 10^6$ while the gene is on), instead of about $1/L$ of it, so a
+and the bounds of a batch of $N$ reactions (§2 of [ALGORITHM.md](../ALGORITHM.md)) allow for each of its first
+$N - 1$ reactions changing it. So, with the gene on, a batch has to allow anything from 0 to $N$ active copies
+(for $N \ge 2$), and the transcription propensity anything from 0 to $10^6 N$. That gap alone is about $N/2$
+times the total propensity (about $2 \cdot 10^6$ while the gene is on), instead of about $1/N$ of it, so a
 batch would end after about one reaction. One molecule of $G_\mathrm{on}$ takes part in half of all
 reactions.
 

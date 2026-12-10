@@ -67,11 +67,11 @@ class LeapexSimulator:
     @property
     def num_reactions(self) -> int: ...
     target_exceptions: float
-    """Target for ``L * delta``, the expected number of exceptional attempts per batch."""
+    """Target for ``N * delta``, the expected number of exceptional attempts per batch."""
     max_batch_length: int
-    """Upper limit on the batch length ``L`` (at most ``2**40``)."""
+    """Upper limit on the batch length ``N`` (at most ``2**40``)."""
     batch_length: int | None
-    """Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice."""
+    """Fixed batch length ``N`` for every batch, or ``None`` for the adaptive choice."""
     small_multinomial_threshold: int
     """Maximum number of typical attempts whose reactions are drawn individually rather than by sequential binomials."""
     direct_threshold: float

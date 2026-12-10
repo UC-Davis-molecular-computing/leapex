@@ -4,11 +4,11 @@
   "batches": 0,
   "bound_recomputations": 0,
   "direct_steps": 63,
-  "dummies": 0,
+  "no_reaction_attempts": 0,
   "exceptional_reactions": 0,
-  "exceptional_rings": 0,
+  "exceptional_attempts": 0,
   "gillespie_steps": 63,
-  "guaranteed_reactions": 0,
+  "typical_reactions": 0,
   "reactions": 63
  },
  "1000": {
@@ -16,11 +16,11 @@
   "batches": 0,
   "bound_recomputations": 0,
   "direct_steps": 691,
-  "dummies": 0,
+  "no_reaction_attempts": 0,
   "exceptional_reactions": 0,
-  "exceptional_rings": 0,
+  "exceptional_attempts": 0,
   "gillespie_steps": 691,
-  "guaranteed_reactions": 0,
+  "typical_reactions": 0,
   "reactions": 691
  },
  "10000": {
@@ -28,11 +28,11 @@
   "batches": 0,
   "bound_recomputations": 0,
   "direct_steps": 6838,
-  "dummies": 0,
+  "no_reaction_attempts": 0,
   "exceptional_reactions": 0,
-  "exceptional_rings": 0,
+  "exceptional_attempts": 0,
   "gillespie_steps": 6838,
-  "guaranteed_reactions": 0,
+  "typical_reactions": 0,
   "reactions": 6838
  },
  "100000": {
@@ -40,11 +40,11 @@
   "batches": 5187,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 2810,
+  "no_reaction_attempts": 2810,
   "exceptional_reactions": 486,
-  "exceptional_rings": 3296,
+  "exceptional_attempts": 3296,
   "gillespie_steps": 2906,
-  "guaranteed_reactions": 66309,
+  "typical_reactions": 66309,
   "reactions": 69701
  },
  "1000000": {
@@ -52,11 +52,11 @@
   "batches": 17414,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 9156,
+  "no_reaction_attempts": 9156,
   "exceptional_reactions": 1939,
-  "exceptional_rings": 11095,
+  "exceptional_attempts": 11095,
   "gillespie_steps": 9252,
-  "guaranteed_reactions": 682774,
+  "typical_reactions": 682774,
   "reactions": 693965
  },
  "10000000": {
@@ -64,11 +64,11 @@
   "batches": 56682,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 28705,
+  "no_reaction_attempts": 28705,
   "exceptional_reactions": 7229,
-  "exceptional_rings": 35934,
+  "exceptional_attempts": 35934,
   "gillespie_steps": 28801,
-  "guaranteed_reactions": 6901504,
+  "typical_reactions": 6901504,
   "reactions": 6937534
  },
  "100000000": {
@@ -76,11 +76,11 @@
   "batches": 182799,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 89318,
+  "no_reaction_attempts": 89318,
   "exceptional_reactions": 26501,
-  "exceptional_rings": 115819,
+  "exceptional_attempts": 115819,
   "gillespie_steps": 89414,
-  "guaranteed_reactions": 69270555,
+  "typical_reactions": 69270555,
   "reactions": 69386470
  },
  "1000000000": {
@@ -88,11 +88,11 @@
   "batches": 588093,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 277322,
+  "no_reaction_attempts": 277322,
   "exceptional_reactions": 94633,
-  "exceptional_rings": 371955,
+  "exceptional_attempts": 371955,
   "gillespie_steps": 277418,
-  "guaranteed_reactions": 693609805,
+  "typical_reactions": 693609805,
   "reactions": 693981856
  },
  "10000000000": {
@@ -100,11 +100,11 @@
   "batches": 1888812,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 865419,
+  "no_reaction_attempts": 865419,
   "exceptional_reactions": 328877,
-  "exceptional_rings": 1194296,
+  "exceptional_attempts": 1194296,
   "gillespie_steps": 865515,
-  "guaranteed_reactions": 6938702061,
+  "typical_reactions": 6938702061,
   "reactions": 6939896453
  },
  "100000000000": {
@@ -112,11 +112,11 @@
   "batches": 6055214,
   "bound_recomputations": 0,
   "direct_steps": 96,
-  "dummies": 2701639,
+  "no_reaction_attempts": 2701639,
   "exceptional_reactions": 1126542,
-  "exceptional_rings": 3828181,
+  "exceptional_attempts": 3828181,
   "gillespie_steps": 2701735,
-  "guaranteed_reactions": 69395331125,
+  "typical_reactions": 69395331125,
   "reactions": 69399159402
  }
 }

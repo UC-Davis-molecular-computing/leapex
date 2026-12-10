@@ -114,12 +114,14 @@ Batch(x, N):
     # one exceptional attempt, at the current x
     with probability (ρ_r(x) - l_r)/D for each r:  execute r
     otherwise (no reaction, probability (U - P(x))/D):
+        # so that every batch executes at least one reaction
         execute one Gillespie step from x
 ```
 
 A **batch** is therefore up to $N$ typical attempts, whose reactions are applied all at once, followed by
 at most one exceptional attempt, at the cost of a few random variates. (After an exceptional attempt with
-no reaction, leapex takes one ordinary Gillespie step so that every batch executes at least one reaction.)
+no reaction, leapex takes one ordinary Gillespie step so that every batch executes at least one reaction.
+Ending the batch there instead would also be exact; see §4.)
 
 **An example.** Take the decay $A \to \emptyset$ with rate constant 1, so its propensity is the count
 $`\#A`$, starting from 10,000 molecules of $A$, with batches of at most $N = 101$ reactions. Bounds are
@@ -351,7 +353,9 @@ from this one.
   not depend on how long one has already waited) the remaining wait for the next real reaction is
   $\mathrm{Exp}(P(\vec{x}))$, and that reaction is $r'$ with probability $\rho_{r'}(\vec{x})/P(\vec{x})$: one ordinary
   Gillespie step. Thus every batch that does not hit $t_{\mathrm{end}}$ executes at least one real
-  reaction and at most $N$.
+  reaction and at most $N$. (Ending the batch right after the attempt with no reaction would also be exact,
+  since that too is a stopping time, see below; the Gillespie step guarantees that every batch makes progress, and it
+  keeps the number of reactions in a batch equal to $\min(G+1, N)$, which §5 uses.)
 * Every attempt of the batch happens in a configuration reached by at most $N-1$ reactions from $\vec{x}^0$
   (attempt $i \le k \le N$ happens after $i-1$ reactions), so the bounds are valid wherever they are used.
   The Gillespie step after an attempt with no reaction uses exact propensities and needs no bounds.

@@ -197,9 +197,9 @@ impl Crn {
         }
     }
 
-    /// Computes the batch bounds for `h = L - 1`: fills `lo`/`hi` with the reachable box, `lower[r]`
+    /// Computes the batch bounds for `h = N - 1`: fills `lo`/`hi` with the reachable box, `lower[r]`
     /// with `l_r = a_r(lo)` and `diff[r]` with `u_r - l_r = a_r(hi) - a_r(lo)`, and returns
-    /// `(B, D) = (sum_r l_r, sum_r diff_r)`, both accumulated in index order.
+    /// `(L, D) = (sum_r l_r, sum_r diff_r)`, both accumulated in index order.
     pub fn compute_bounds(
         &self,
         x: &[u64],
@@ -209,8 +209,8 @@ impl Crn {
         lower: &mut [f64],
         diff: &mut [f64],
     ) -> (f64, f64) {
-        let mut b = 0.0;
-        let mut d = 0.0;
+        let mut total_l = 0.0;
+        let mut total_d = 0.0;
         if h == 0 {
             lo.copy_from_slice(x);
             hi.copy_from_slice(x);
@@ -218,9 +218,9 @@ impl Crn {
                 let l = self.propensity(r, x);
                 lower[r] = l;
                 diff[r] = 0.0;
-                b += l;
+                total_l += l;
             }
-            return (b, d);
+            return (total_l, total_d);
         }
         self.reachable_box(x, h, lo, hi);
         for r in 0..self.reactions.len() {
@@ -228,10 +228,10 @@ impl Crn {
             let du = self.propensity_difference(r, hi, lo);
             lower[r] = l;
             diff[r] = du;
-            b += l;
-            d += du;
+            total_l += l;
+            total_d += du;
         }
-        (b, d)
+        (total_l, total_d)
     }
 
     /// Applies reaction `r` `times` times to `x`. Panics (instead of wrapping) if a count would
@@ -358,19 +358,19 @@ mod tests {
         let (mut lower, mut diff) = (vec![0.0; m], vec![0.0; m]);
         for trial in 0..2000 {
             let x0 = [rng.random_range(0..40u64), rng.random_range(0..40u64), rng.random_range(0..40u64)];
-            let l = rng.random_range(1..12u64);
-            let (b, d) = crn.compute_bounds(&x0, l - 1, &mut lo, &mut hi, &mut lower, &mut diff);
-            assert!(b >= 0.0 && d >= 0.0);
-            // random walk of up to l-1 applicable reactions
+            let n = rng.random_range(1..12u64);
+            let (total_l, total_d) = crn.compute_bounds(&x0, n - 1, &mut lo, &mut hi, &mut lower, &mut diff);
+            assert!(total_l >= 0.0 && total_d >= 0.0);
+            // random walk of up to n-1 applicable reactions
             let mut x = x0;
-            for step in 0..l {
+            for step in 0..n {
                 for r in 0..m {
                     let a = crn.propensity(r, &x);
                     assert!(lower[r] <= a, "trial {trial} step {step} r {r}: l={} > a={a}", lower[r]);
                     let above = crn.propensity_difference(r, &x, &lo);
                     assert!(above <= diff[r], "trial {trial} step {step} r {r}: a-l={above} > u-l={}", diff[r]);
                 }
-                if step == l - 1 {
+                if step == n - 1 {
                     break;
                 }
                 let applicable: Vec<usize> = (0..m).filter(|&r| crn.propensity(r, &x) > 0.0).collect();
