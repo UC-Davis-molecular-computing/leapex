@@ -34,3 +34,6 @@ benchmark/scratch/
 /leapex-algorithm.pptx
 /leapex-algorithm.pdf
 /leapex-deck-builder/
+
+# Office lock files (e.g. ~$leapex-algorithm.pptx while the deck is open in PowerPoint)
+~$*
