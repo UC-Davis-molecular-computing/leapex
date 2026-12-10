@@ -163,8 +163,8 @@ for spec in SPECS:
 pd.DataFrame(rows)
 """)
 md(r"""
-The fraction of batches that end with an exceptional ring stays near $1 - e^{-1} \approx 0.63$: the
-batch-length controller aims for one expected exceptional ring per batch (`target_exceptions=1`), which
+The fraction of batches that end with an exceptional attempt stays near $1 - e^{-1} \approx 0.63$: the
+batch-length controller aims for one expected exceptional attempt per batch (`target_exceptions=1`), which
 maximizes the expected number of reactions per batch to within a few percent. At the smallest $n$, batches
 would be too short to pay off, so leapex simulates mostly or entirely with Gillespie steps (the
 "Gillespie-step fraction"), and its cost per reaction approaches that of a direct-method simulator.

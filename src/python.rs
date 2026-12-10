@@ -200,7 +200,7 @@ impl LeapexSimulator {
         self.inner.crn.num_reactions()
     }
 
-    /// Target for ``L * delta``, the expected number of exceptional clock rings per batch.
+    /// Target for ``L * delta``, the expected number of exceptional attempts per batch.
     #[getter]
     fn target_exceptions(&self) -> f64 {
         self.inner.params.target_exceptions
@@ -239,7 +239,7 @@ impl LeapexSimulator {
         self.inner.set_params(params).map_err(value_error)
     }
 
-    /// Maximum number of guaranteed reactions sampled by individual draws rather than
+    /// Maximum number of typical attempts whose reactions are drawn individually rather than by
     /// sequential binomials.
     #[getter]
     fn small_multinomial_threshold(&self) -> u64 {

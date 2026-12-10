@@ -67,13 +67,13 @@ class LeapexSimulator:
     @property
     def num_reactions(self) -> int: ...
     target_exceptions: float
-    """Target for ``L * delta``, the expected number of exceptional clock rings per batch."""
+    """Target for ``L * delta``, the expected number of exceptional attempts per batch."""
     max_batch_length: int
     """Upper limit on the batch length ``L`` (at most ``2**40``)."""
     batch_length: int | None
     """Fixed batch length ``L`` for every batch, or ``None`` for the adaptive choice."""
     small_multinomial_threshold: int
-    """Maximum number of guaranteed reactions sampled by individual draws rather than sequential binomials."""
+    """Maximum number of typical attempts whose reactions are drawn individually rather than by sequential binomials."""
     direct_threshold: float
     """Below this expected number of reactions per batch, Gillespie steps are used instead of batches (0: batches only)."""
     @property

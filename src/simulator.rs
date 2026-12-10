@@ -9,15 +9,15 @@ use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capp
 /// Tuning parameters of the batched algorithm. None of them affects correctness.
 #[derive(Clone, Debug)]
 pub struct Params {
-    /// Target value `c` of `L * delta(L)`, the expected number of exceptional rings among `L`
-    /// rings. Larger values mean longer but more often truncated batches.
+    /// Target value `c` of `L * delta(L)`, the expected number of exceptional attempts among `L`
+    /// attempts. Larger values mean longer but more often truncated batches.
     pub target_exceptions: f64,
     /// Upper limit on the maximum batch length `L`.
     pub max_batch_length: u64,
     /// If set, every batch uses exactly this `L` (for testing); otherwise `L` is adaptive.
     pub fixed_batch_length: Option<u64>,
-    /// Guaranteed-reaction counts up to this size are sampled by individual categorical draws
-    /// instead of sequential binomials.
+    /// Counts of typical attempts up to this size have their reactions sampled by individual
+    /// categorical draws instead of sequential binomials.
     pub small_multinomial_threshold: u64,
     /// While the expected number of reactions per batch is below this, simulate with Gillespie
     /// direct-method steps instead of batches, which are then more expensive per reaction (the
@@ -50,7 +50,7 @@ const RECOMPUTE_FACTOR: f64 = 3.0;
 /// The suggested `L` grows by at most this factor from one batch to the next.
 const MAX_GROWTH: f64 = 2.0;
 /// Default for [`Params::direct_threshold`]: a batch costs about as much as this many Gillespie
-/// steps when its guaranteed reactions are few (measured on the benchmark CRNs).
+/// steps when it has few typical attempts (measured on the benchmark CRNs).
 pub const DEFAULT_DIRECT_THRESHOLD: f64 = 5.0;
 /// In direct-method mode, the number of Gillespie steps between re-evaluations of the bounds.
 const DIRECT_BLOCK: u64 = 32;
@@ -65,15 +65,15 @@ pub struct Stats {
     pub batches: u64,
     /// Real reactions executed, by any route.
     pub reactions: u64,
-    /// Reactions executed as guaranteed reactions (bulk multinomial samples).
+    /// Reactions executed by typical attempts (bulk multinomial samples).
     pub guaranteed_reactions: u64,
-    /// Exceptional clock rings processed.
+    /// Exceptional attempts processed.
     pub exceptional_rings: u64,
-    /// Exceptional rings that executed a reaction directly.
+    /// Exceptional attempts that executed a reaction directly.
     pub exceptional_reactions: u64,
-    /// Exceptional rings that were dummies (followed by one Gillespie step).
+    /// Exceptional attempts that executed no reaction (each followed by one Gillespie step).
     pub dummies: u64,
-    /// Gillespie direct-method steps (after dummies or in direct-method mode).
+    /// Gillespie direct-method steps (after attempts with no reaction, or in direct-method mode).
     pub gillespie_steps: u64,
     /// Gillespie steps taken in direct-method mode (see [`Params::direct_threshold`]).
     pub direct_steps: u64,
@@ -387,8 +387,9 @@ impl Simulator {
         self.bound_d = d;
     }
 
-    /// Executes `count` guaranteed reactions: a `Multinomial(count, lower / B)` sample of reaction
-    /// counts, applied to the configuration. Their order is irrelevant (see ALGORITHM.md §3).
+    /// Executes the reactions of `count` typical attempts: a `Multinomial(count, lower / B)`
+    /// sample of reaction counts, applied to the configuration. Their order is irrelevant (see
+    /// ALGORITHM.md §3).
     fn apply_guaranteed(&mut self, count: u64) {
         if count == 0 {
             return;
@@ -457,7 +458,7 @@ impl Simulator {
         self.stats.batch_length_sum = self.stats.batch_length_sum.saturating_add(l);
         let u = b + d;
 
-        // Number k of clock rings in this batch, and whether the last one is exceptional.
+        // Number k of attempts in this batch, and whether the last one is exceptional.
         let (k, exceptional) = if d > 0.0 {
             let (g, at_least_l) = geometric_capped(&mut self.rng, d / u, l);
             if at_least_l { (l, false) } else { (g + 1, true) }
@@ -465,12 +466,12 @@ impl Simulator {
             (l, false)
         };
 
-        // Time of ring k, and the exact stop if it falls after t_end.
+        // Time of attempt k, and the exact stop if it falls after t_end.
         let ring_time = erlang(&mut self.rng, k, u);
         let new_time = self.time + ring_time;
         if !(new_time < t_end) {
-            // Conditioned on ring k at ring_time, the earlier k-1 rings are uniform on
-            // [0, ring_time]; those before t_end are all guaranteed reactions.
+            // Conditioned on attempt k at ring_time, the earlier k-1 attempts are uniform on
+            // [0, ring_time]; those before t_end are all typical attempts.
             let fraction = ((t_end - self.time) / ring_time).clamp(0.0, 1.0);
             let before = binomial(&mut self.rng, k - 1, fraction);
             self.apply_guaranteed(before);
@@ -485,7 +486,7 @@ impl Simulator {
             return Step::Progress;
         }
 
-        // The exceptional ring, in the configuration reached by the guaranteed reactions.
+        // The exceptional attempt, in the configuration reached by the typical attempts' reactions.
         self.stats.exceptional_rings += 1;
         let r = categorical(&mut self.rng, &self.diff, d);
         let above_lower = self.crn.propensity_difference(r, &self.config, &self.lo);
@@ -497,8 +498,8 @@ impl Simulator {
             return Step::Progress;
         }
 
-        // Dummy: nothing happens at this ring. By memorylessness the next real reaction from
-        // here is one ordinary Gillespie step.
+        // No reaction: nothing happens at this attempt. By memorylessness the next real reaction
+        // from here is one ordinary Gillespie step.
         self.stats.dummies += 1;
         self.gillespie_step(t_end)
     }
@@ -672,7 +673,7 @@ mod tests {
     }
 
     /// A -> 0 from n: A(t) ~ Binomial(n, e^{-t}). Check the mean and variance of A(t) for
-    /// several fixed batch lengths, which exercises guaranteed, exceptional and dummy branches.
+    /// several fixed batch lengths, which exercises typical, exceptional and no-reaction branches.
     #[test]
     fn decay_distribution_matches_binomial() {
         let n = 400u64;

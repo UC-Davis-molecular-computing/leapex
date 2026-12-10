@@ -7,10 +7,10 @@ branch of the batch algorithm:
 
 * the default (adaptive batch length, with Gillespie steps where batches would be short),
 * the adaptive batch length with batches only,
-* a fixed batch length of 2 (mostly guaranteed reactions, many exceptional rings),
-* a moderate fixed batch length (frequent exceptional rings and dummies),
+* a fixed batch length of 2 (mostly typical attempts, many exceptional ones),
+* a moderate fixed batch length (frequent exceptional attempts, some with no reaction),
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
-  exceptional ring, mostly resolved through dummies and Gillespie steps),
+  exceptional attempt, which mostly executes no reaction and is followed by a Gillespie step),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
 * a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch).
 
@@ -21,7 +21,7 @@ from n = 5000 switches between batches and Gillespie steps in both directions.)
 
 Seeds are fixed, so the tests are deterministic. A correct implementation fails a given check with
 probability about ``ALPHA`` for a random seed. With 40,000 samples the tests reliably detect global
-errors such as a rate or clock that is off by 1% (which shifts the whole distribution), but a localized
+errors such as a rate or the attempt rate that is off by 1% (which shifts the whole distribution), but a localized
 bias needs to be larger to be caught: raising the probability of the single most likely outcome by 10%
 (relative) is detected about 60-90% of the time, by 3% hardly ever. ``scripts/mutation_test.py``
 checks that the plausible bugs in the batch step are caught.
@@ -264,7 +264,7 @@ class TestCME(ExactnessTestCase):
 
 class TestExactStoppingTimes(unittest.TestCase):
     """Stopping many times must not change the distribution: each stop discards sampled future
-    information (the time of the next clock ring), which is only correct if the stopping rule is exact."""
+    information (the time of the next attempt), which is only correct if the stopping rule is exact."""
 
     def test_many_stops_dimerization(self) -> None:
         """2M <-> D, sampled by running to time t in 25 equal steps."""

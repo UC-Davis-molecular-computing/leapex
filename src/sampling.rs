@@ -42,8 +42,8 @@ pub fn exponential<R: Rng + ?Sized>(rng: &mut R, rate: f64) -> f64 {
     e / rate
 }
 
-/// `Gamma(shape = k, rate)` variate, i.e. the time of the `k`-th ring of a rate-`rate` Poisson
-/// clock (Erlang). Sampled as `Gamma(k, 1) / rate`.
+/// `Gamma(shape = k, rate)` variate, i.e. the time of the `k`-th attempt when attempts form a
+/// Poisson process of rate `rate` (Erlang). Sampled as `Gamma(k, 1) / rate`.
 #[inline]
 pub fn erlang<R: Rng + ?Sized>(rng: &mut R, k: u64, rate: f64) -> f64 {
     debug_assert!(k >= 1);
