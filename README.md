@@ -40,7 +40,7 @@ sim.history.plot()
 leapex is compared with two other exact simulators, both with Rust cores and Python interfaces:
 
 * **[batss](https://github.com/UC-Davis-molecular-computing/batss)**
-  ([Petrack & Doty, SODA 2027](https://arxiv.org/abs/2508.04079)), the closest existing method, and the
+  ([Petrack & Doty, SODA 2027](https://arxiv.org/abs/2508.04079)), and the
   package whose Python interface leapex copies. Like leapex it simulates batches of about $\sqrt{n}$
   reactions at a time, but by a different route. It adapts the batching algorithm for population protocols
   ([Berenbrink et al. 2020](https://arxiv.org/abs/2005.03584)), which picks reactions by drawing reactant
