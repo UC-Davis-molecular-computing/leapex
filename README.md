@@ -233,8 +233,8 @@ On the phase clock, batches hold about $0.06\sqrt{n}$ reactions. The single lead
 leapex take Gillespie steps; leapex takes them only right after each advance of the leader, while the new phase has few
 followers and its epidemic reactions make up most of the total propensity. From $n = 10^7$ on, that is about 7% of
 the simulated time but less than $10^{-5}$ of the reactions and under 0.5% of the run time. The bounds treat the 7
-leader species separately, so each of the six with count 0 gets an upper bound of about $N$ during a batch of
-length $N$; the leader's reactions account for about 36% of the slack between the bounds, and with the follower
+leader species separately, so each of the six with count 0 gets an upper bound of about $H$ during a batch of
+length $H$; the leader's reactions account for about 36% of the slack between the bounds, and with the follower
 phases of count 0, about 90% of the exceptional attempts execute no reaction. Bounds that used the fact that
 there is one leader would make batches at most about 1.25 times longer. The details are in
 [`examples/phase_clock.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/phase_clock.ipynb).
@@ -267,7 +267,7 @@ and its reaction counts in the JSON files beside it (same machine and versions a
 ## How it works
 
 Each reaction's propensity is bounded above and below by constants $l_r \le \rho_r(\vec{x}) \le u_r$ valid for
-every configuration $\vec{x}$ reachable within $N - 1$ reactions, which is where the next $N$ reactions
+every configuration $\vec{x}$ reachable within $H - 1$ reactions, which is where the next $H$ reactions
 occur; let $L = \sum_r l_r$ and
 $U = \sum_r u_r$. Let *attempts* happen at random times at rate $U$. At each attempt one coin is flipped:
 with probability $L/U$ (close to 1) the attempt is *typical* and executes reaction $r$ with probability
@@ -281,7 +281,7 @@ the coin and the choice of reaction at a typical attempt do not depend on the co
 * the single exceptional attempt is then resolved in the configuration where it occurs.
 
 A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
-with $N = \Theta(\sqrt Q)$, where $Q$ is the scale of the counts that matter, it contains
+with $H = \Theta(\sqrt Q)$, where $Q$ is the scale of the counts that matter, it contains
 $\Theta(\sqrt Q)$ of them. Stopping at an exact time (e.g. to
 record the history) needs no rejection sampling: given the time of the last attempt, the earlier attempts are
 uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
