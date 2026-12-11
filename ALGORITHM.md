@@ -21,7 +21,7 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 * [2. Propensity bounds over a batch](#2-propensity-bounds-over-a-batch)
 * [3. Attempts at rate $U$ (why it is exact)](#3-attempts-at-rate-u-why-it-is-exact)
 * [4. One batch](#4-one-batch)
-* [5. Choosing $N$](#5-choosing-n)
+* [5. Choosing $H$](#5-choosing-n)
   * [Gillespie steps where batches would be short](#gillespie-steps-where-batches-would-be-short)
 * [6. Numerics: why no extended precision is needed](#6-numerics-why-no-extended-precision-is-needed)
 * [7. Complexity](#7-complexity)
@@ -44,10 +44,10 @@ applies the reaction, and repeats. A CRN with $n$ molecules typically undergoes 
 unit time, so simulating a fixed span of time takes $\Theta(n)$ steps.
 
 **The observation.** When counts are large, one reaction changes them by only a few molecules, and so
-changes every propensity very little. Over the next $N$ reactions, whichever they turn out to be, each
+changes every propensity very little. Over the next $H$ reactions, whichever they turn out to be, each
 count stays within a range that can be computed in advance (a *box*), so each reaction $r$'s propensity
 stays between a lower bound $l_r$ and an upper bound $u_r$ (§2). If the propensities stayed exactly
-constant, the next $N$ reactions would be independent draws, and a single multinomial sample would say
+constant, the next $H$ reactions would be independent draws, and a single multinomial sample would say
 how many times each reaction occurred among them. The bounds let leapex do almost that, and exactly.
 
 **Typical or exceptional: one coin flip per attempt.** Add up the bounds over all reactions:
@@ -75,40 +75,40 @@ vector to the counts. The attempts form a Poisson process, so the time of the la
 sample. Only the exceptional attempt needs the current configuration; leapex resolves it individually, and
 the batch ends there.
 
-**Why the batch length $N$ is fixed in advance.** The rate of $G$ (the coin's probabilities $L/U$ and $\delta$)
+**Why the maximum batch length $H$ is fixed in advance.** The rate of $G$ (the coin's probabilities $L/U$ and $\delta$)
 comes from the bounds $l_r$, $u_r$, and the bounds hold only inside the box, which contains every
-configuration reachable within $N - 1$ reactions of the batch's start. Attempts $1, \dots, N$ happen in
-such configurations; an attempt after $N$ or more reactions could see a propensity outside $[l_r, u_r]$,
-so the coin's probabilities are known only for the first $N$ attempts. That is why leapex first fixes $N$, then
+configuration reachable within $H - 1$ reactions of the batch's start. Attempts $1, \dots, H$ happen in
+such configurations; an attempt after $H$ or more reactions could see a propensity outside $[l_r, u_r]$,
+so the coin's probabilities are known only for the first $H$ attempts. That is why leapex first fixes $H$, then
 computes the box and the bounds, and
 only then samples $G$. $G$ is sampled as if these probabilities held at every attempt, but it is used only through
-$J = \min(G, N)$: if $G \ge N$, the batch is $N$ typical attempts and has no exceptional attempt
+$J = \min(G, H)$: if $G \ge H$, the batch is $H$ typical attempts and has no exceptional attempt
 ([§4](#4-one-batch) shows why this is exact). The next batch computes new bounds around the
-configuration it starts from. A larger $N$ makes batches
-longer but the box wider, so $\delta$ grows; §5 chooses $N$ to balance the two.
+configuration it starts from. A larger $H$ makes batches
+longer but the box wider, so $\delta$ grows; §5 chooses $H$ to balance the two.
 
-The pseudocode below implements this for a single batch of length $N$ starting from configuration $\vec{x}$. 
+The pseudocode below implements this for a single batch of length $H$ starting from configuration $\vec{x}$. 
 A CRN simulator typically takes as input a value $t_{\mathrm{end}}$ 
 and simulates reactions until the simulated time reaches/surpasses $t_{\mathrm{end}}$,
 which is ignored by the pseudocode below.
-§4 handles this case, and §5 explains how $N$ is chosen.
+§4 handles this case, and §5 explains how $H$ is chosen.
 §4 also has an optimized implementation of the exceptional attempt, 
 which evaluates the propensity of only one reaction rather than all of them, similar to the rejection step of RSSA
 ([Thanh, Priami & Zunino 2014](https://doi.org/10.1063/1.4896985); see §8).
 
 ```
-Batch(x, N):
+Batch(x, H):
     compute the bounds l_r, u_r over the box around x (§2)
     L = sum_r l_r;  U = sum_r u_r;  D = U - L;  δ = D/U
 
     G = Geometric(δ)                     # typical attempts before the first exceptional attempt
-    J = min(G, N)
+    J = min(G, H)
 
     # J typical attempts, in bulk
-    S = Multinomial(J, l/L)              # S_r: how many of them execute r
-    x = x + sum_r S_r ν_r
-    t = t + Erlang(J if J == N else J + 1, rate U)     # time of the last attempt
-    if J == N:
+    S_1,...,S_m = Multinomial(J, l_1/L, ..., l_m/L)   # S_r: how many of them execute r (m: number of reactions)
+    x = x + sum_r S_r v_r
+    t = t + Erlang(J if J == H else J + 1, rate U)     # time of the last attempt
+    if J == H:
         return
 
     # one exceptional attempt, at the current x
@@ -118,13 +118,13 @@ Batch(x, N):
         execute one Gillespie step from x
 ```
 
-A **batch** is therefore up to $N$ typical attempts, whose reactions are applied all at once, followed by
+A **batch** is therefore up to $H$ typical attempts, whose reactions are applied all at once, followed by
 at most one exceptional attempt, at the cost of a few random variates. (After an exceptional attempt with
 no reaction, leapex takes one ordinary Gillespie step so that every batch executes at least one reaction.
 Ending the batch there instead would also be exact; see §4.)
 
 **An example.** Take the decay $A \to \emptyset$ with rate constant 1, so its propensity is the count
-$`\#A`$, starting from 10,000 molecules of $A$, with batches of at most $N = 101$ reactions. Bounds are
+$`\#A`$, starting from 10,000 molecules of $A$, with batches of at most $H = 101$ reactions. Bounds are
 needed only where attempts happen, and at most 100 reactions precede any attempt of a batch, so at every
 attempt $`9900 \le \#A \le 10000`$: the box is $[9900, 10000]$, so $L = 9900$ and $U = 10000$. Each attempt is
 typical with probability $L/U = 0.99$ and exceptional with probability $\delta = 0.01$. A batch draws
@@ -134,15 +134,15 @@ the batch ends with the exceptional attempt, at which the true propensity is $10
 executes the reaction with probability $(\rho(\vec{x}) - L)/D = (100 - G)/100$, and otherwise no reaction,
 after which leapex takes one ordinary Gillespie step. The elapsed time is one Erlang variate. A batch
 contains about 64 reactions on average, each of which would have been a separate step of Gillespie's
-algorithm. With $10^6$ molecules, $N \approx 1000$ and a batch contains about 633 reactions: the number of
+algorithm. With $10^6$ molecules, $H \approx 1000$ and a batch contains about 633 reactions: the number of
 reactions per batch grows like the square root of the counts.
 
 **Choosing the batch length.** Longer batches can contain more reactions, but they need a wider box,
 which makes exceptional attempts more frequent and ends batches sooner. The best compromise is about one
-expected exceptional attempt per batch (§5). It makes $N$, and the number of reactions per batch, grow like
+expected exceptional attempt per batch (§5). It makes $H$, and the number of reactions per batch, grow like
 $\sqrt Q$, where $Q$ is the scale of the counts that the propensities depend on. When a batch would
 contain only a few reactions, because some count that matters is small, leapex takes ordinary Gillespie
-steps instead. §5 explains how $N$ is chosen, which counts matter, and the exact rule for switching
+steps instead. §5 explains how $H$ is chosen, which counts matter, and the exact rule for switching
 to Gillespie steps ("Gillespie steps where batches would be short").
 
 **Why it is exact.** Making attempts at a rate at least the total propensity, and letting the surplus
@@ -159,7 +159,7 @@ from the chemical master equation (made by `scripts/make_rebop_histogram.py`):
 
 A CRN has $q$ species (written in uppercase: $A$, $B$, or a generic species $S$) and reactions
 $1, \dots, m$. Reaction $r$ consumes $m_{r,S}$ molecules of species $S$ (its *reactant multiplicities*),
-changes the counts by its *net change vector* $\nu_r \in ℤ^q$ (products minus reactants), has *order*
+changes the counts by its *net change vector* $v_r \in ℤ^q$ (products minus reactants), has *order*
 $o_r = \sum_S m_{r,S}$ (the number of reactant molecules), and has user rate constant $k_r$, written over
 the arrow: $2A \xrightarrow{3} B$ has $k_r = 3$, and $2A \to B$ means $2A \xrightarrow{1} B$ (a rate
 constant of 1 is left off). A *configuration* $\vec{x} \in ℕ^q$ gives the count $`\#S`$ of every species
@@ -181,7 +181,7 @@ propensity $P(\vec{x}) = \sum_r \rho_r(\vec{x})$ is the rate at which *some* rea
 finite and nonnegative and the volume finite and positive (if the default $V = n$ would be $0$, the user
 must give $V$).
 
-A reaction with $\nu_r = 0$ (such as $A \to A$ or $A + B \to A + B$) is a self-loop of the Markov chain:
+A reaction with $v_r = 0$ (such as $A \to A$ or $A + B \to A + B$) is a self-loop of the Markov chain:
 it can occur but never changes the configuration, so dropping it does not change the law of the
 configuration process, while keeping it would add to $U$ and $D$ below and shorten batches. The same holds
 for a reaction with rate constant 0 (it never occurs, but would widen the box below). leapex drops both
@@ -202,11 +202,11 @@ Before a batch, leapex computes a box that the configuration cannot leave while 
 and bounds every propensity over that box. The batch then uses only the bounds, except at its one
 exceptional attempt.
 
-Fix the configuration $\vec{x}^0$ at the start of a batch and a maximum batch length $N \ge 1$ (the number of
-real reactions the batch may contain). Let $h = N-1$ and, for each species $S$,
+Fix the configuration $\vec{x}^0$ at the start of a batch and a maximum batch length $H \ge 1$ (the number of
+real reactions the batch may contain). Let $h = H-1$ and, for each species $S$,
 
 ```math
-d^-_S = \max_r \max(0, -\nu_{r,S}), \qquad d^+_S = \max_r \max(0, \nu_{r,S}),
+d^-_S = \max_r \max(0, -v_{r,S}), \qquad d^+_S = \max_r \max(0, v_{r,S}),
 ```
 
 the largest number of molecules of $S$ that a single reaction can remove, and the largest number it can
@@ -220,8 +220,8 @@ $h d^+_S$, so let
 (computed with saturating 64-bit arithmetic: a corner that would overflow is replaced by the nearest
 representable value, which is still a valid bound).
 
-Why $h = N-1$ rather than $N$: bounds are used only at attempts (§3), and the $i$-th attempt of a
-batch happens after $i-1 \le N-1$ reactions. Every configuration reachable from $\vec{x}^0$ by at most $h$
+Why $h = H-1$ rather than $H$: bounds are used only at attempts (§3), and the $i$-th attempt of a
+batch happens after $i-1 \le H-1$ reactions. Every configuration reachable from $\vec{x}^0$ by at most $h$
 reactions lies in the box $[\vec{x}^{\mathrm{lo}}, \vec{x}^{\mathrm{hi}}]$, so by monotonicity
 
 ```math
@@ -229,7 +229,7 @@ l_r := \rho_r(\vec{x}^{\mathrm{lo}}) \;\le\; \rho_r(\vec{x}) \;\le\; \rho_r(\vec
 ```
 
 for every such $\vec{x}$. Define $L = \sum_r l_r$, $D = \sum_r (u_r - l_r)$, $U = L + D$ and $\delta = D/U = 1 - L/U$.
-(If $N = 1$ the box is the single point $\vec{x}^0$ and $l = u = \rho(\vec{x}^0)$, $D = 0$.)
+(If $H = 1$ the box is the single point $\vec{x}^0$ and $l = u = \rho(\vec{x}^0)$, $D = 0$.)
 
 In words: $l_r$ is a rate that reaction $r$ is certain to have throughout the batch, and $u_r$ a rate
 it cannot exceed. $L$ is the total certain rate, $D$ the total uncertain rate (the slack between the
@@ -281,8 +281,8 @@ Consequently:
    $\Pr[G \ge j] = (1-\delta)^j$.
 2. Conditioned on being typical, an attempt's reaction is $r$ with probability $l_r / L$, independently
    of everything else. So the counts of the reactions of the first $J$ typical attempts (how many of
-   the $J$ execute reaction $r$, for each $r$) are $\mathrm{Multinomial}(J; l/L)$, and their order never needs to be
-   known: only their net effect $\sum_r S_r \nu_r$ on the configuration.
+   the $J$ execute reaction $r$, for each $r$) are $\mathrm{Multinomial}(J; l_1/L, \dots, l_m/L)$, and their order never needs to be
+   known: only their net effect $\sum_r S_r v_r$ on the configuration.
 3. Attempt times are independent of the outcomes. The $k$-th attempt occurs at time
    $T_k \sim \mathrm{Erlang}(k, \text{rate } U)$ (a sum of $k$ independent
    exponential gaps), and conditioned on $T_k$ the earlier $k-1$ attempt times are distributed as sorted
@@ -293,21 +293,21 @@ Consequently:
 
 A batch samples, in this order: how many attempts it contains ($k$), when its last attempt happens ($T$), how
 many times each reaction occurs among its typical attempts ($S$), and how its final exceptional attempt, if
-any, is resolved. Given $\vec{x}^0$, time $t$, end time $t_{\mathrm{end}}$ and $N$ (with $P(\vec{x}^0) \gt 0$):
+any, is resolved. Given $\vec{x}^0$, time $t$, end time $t_{\mathrm{end}}$ and $H$ (with $P(\vec{x}^0) \gt 0$):
 
 ```
 compute l, u (§2);  L = sum_r l_r,  D = sum_r (u_r - l_r),  U = L + D,  δ = D/U
 G = infinity if D == 0 else Geometric(δ)    # typical attempts before the first exceptional attempt
-J = min(G, N)                               # typical attempts in this batch
-k = N if J == N else J + 1                  # attempts in this batch: the last is exceptional if J < N
+J = min(G, H)                               # typical attempts in this batch
+k = H if J == H else J + 1                  # attempts in this batch: the last is exceptional if J < H
 T = Erlang(k, rate U)                       # time of attempt k, relative to t
 if t + T > t_end:                           # the batch straddles t_end
     M = Binomial(k - 1, (t_end - t)/T)      # attempts strictly before t_end (all typical)
-    S = Multinomial(M, l/L);  x += sum_r S_r ν_r
+    S_1,...,S_m = Multinomial(M, l_1/L, ..., l_m/L);  x += sum_r S_r v_r
     t = t_end;  return
-S = Multinomial(J, l/L);  x += sum_r S_r ν_r     # J typical attempts, order irrelevant
+S_1,...,S_m = Multinomial(J, l_1/L, ..., l_m/L);  x += sum_r S_r v_r     # J typical attempts, order irrelevant
 t += T
-if J == N:  return                          # no exceptional attempt
+if J == H:  return                          # no exceptional attempt
 # one exceptional attempt, at the current x
 pick r with probability (u_r - l_r)/D
 with probability (ρ_r(x) - l_r)/(u_r - l_r):  execute r          # exceptional reaction
@@ -317,29 +317,29 @@ otherwise (no reaction):                                         # skip straight
     t += Z;  execute r' chosen with probability ρ_r'(x)/P(x)
 ```
 
-**Why $J = \min(G, N)$, and why a batch with $G \ge N$ has no exceptional attempt.** Compare the batch with
+**Why $J = \min(G, H)$, and why a batch with $G \ge H$ has no exceptional attempt.** Compare the batch with
 the slow procedure it replaces: let attempts happen as in §3 and flip the coin at attempts $1, 2, \dots$ one at a time,
-stopping at the first exceptional attempt or after attempt $N$, whichever comes first. The procedure must stop by
-attempt $N$, because attempt $N+1$ would come after $N$ reactions, possibly outside the box, where the coin's
-probabilities are unknown (§2). Let $J$ be the number of typical attempts it sees: the number of typical attempts among the next $N$
+stopping at the first exceptional attempt or after attempt $H$, whichever comes first. The procedure must stop by
+attempt $H$, because attempt $H+1$ would come after $H$ reactions, possibly outside the box, where the coin's
+probabilities are unknown (§2). Let $J$ be the number of typical attempts it sees: the number of typical attempts among the next $H$
 attempts that come before the first exceptional attempt. The flips are independent and
-have the same probabilities, so for $j \lt N$ it sees $j$ typical attempts followed by an exceptional attempt $j+1$ with
-probability $(1-\delta)^j\delta$, and it sees $N$ typical attempts and no exceptional attempt with probability
-$(1-\delta)^N$. A sample $G \sim \mathrm{Geometric}(\delta)$, the number of flips that come up typical
+have the same probabilities, so for $j \lt H$ it sees $j$ typical attempts followed by an exceptional attempt $j+1$ with
+probability $(1-\delta)^j\delta$, and it sees $H$ typical attempts and no exceptional attempt with probability
+$(1-\delta)^H$. A sample $G \sim \mathrm{Geometric}(\delta)$, the number of flips that come up typical
 before the first exceptional one in an unending sequence of flips, has
 
 ```math
-\Pr[G = j] = (1-\delta)^j\,\delta \quad (0 \le j \lt N), \qquad \Pr[G \ge N] = (1-\delta)^N .
+\Pr[G = j] = (1-\delta)^j\,\delta \quad (0 \le j \lt H), \qquad \Pr[G \ge H] = (1-\delta)^H .
 ```
 
-So $\min(G, N)$ has exactly the distribution of $J$, and the event $G \lt N$ is exactly the event that one of
-the first $N$ attempts is exceptional: one sample of $G$ replaces up to $N$ coin flips. Hence:
+So $\min(G, H)$ has exactly the distribution of $J$, and the event $G \lt H$ is exactly the event that one of
+the first $H$ attempts is exceptional: one sample of $G$ replaces up to $H$ coin flips. Hence:
 
-* If $G \lt N$, the batch has $k = J + 1$ attempts, the last of them exceptional.
-* If $G \ge N$, the slow procedure also sees $N$ typical attempts and stops; it never flips the coin of
-  attempt $N+1$. The batch has $k = N$ attempts, all typical, and ends at the time $T$ of attempt $N$ with $N$
-  reactions executed. What $G$ would say about attempt $N+1$ and later is discarded, since those flips are
-  independent of the first $N$ and are not used.
+* If $G \lt H$, the batch has $k = J + 1$ attempts, the last of them exceptional.
+* If $G \ge H$, the slow procedure also sees $H$ typical attempts and stops; it never flips the coin of
+  attempt $H+1$. The batch has $k = H$ attempts, all typical, and ends at the time $T$ of attempt $H$ with $H$
+  reactions executed. What $G$ would say about attempt $H+1$ and later is discarded, since those flips are
+  independent of the first $H$ and are not used.
 
 In both cases the next batch starts where this one ended, with new bounds, attempt rate and probabilities
 computed around the configuration it starts from. That is allowed because the construction of §3 is exact
@@ -357,18 +357,18 @@ from this one.
   not depend on how long one has already waited) the remaining wait for the next real reaction is
   $\mathrm{Exp}(P(\vec{x}))$, and that reaction is $r'$ with probability $\rho_{r'}(\vec{x})/P(\vec{x})$: one ordinary
   Gillespie step. Thus every batch that does not hit $t_{\mathrm{end}}$ executes at least one real
-  reaction and at most $N$. (Ending the batch right after the attempt with no reaction would also be exact,
+  reaction and at most $H$. (Ending the batch right after the attempt with no reaction would also be exact,
   since that too is a stopping time, see below; the Gillespie step guarantees that every batch makes progress, and it
-  keeps the number of reactions in a batch equal to $\min(G+1, N)$, which §5 uses.)
-* Every attempt of the batch happens in a configuration reached by at most $N-1$ reactions from $\vec{x}^0$
-  (attempt $i \le k \le N$ happens after $i-1$ reactions), so the bounds are valid wherever they are used.
+  keeps the number of reactions in a batch equal to $\min(G+1, H)$, which §5 uses.)
+* Every attempt of the batch happens in a configuration reached by at most $H-1$ reactions from $\vec{x}^0$
+  (attempt $i \le k \le H$ happens after $i-1$ reactions), so the bounds are valid wherever they are used.
   The Gillespie step after an attempt with no reaction uses exact propensities and needs no bounds.
 * The batch ends at a *stopping time* of the construction (a time decided by what has happened so far,
   without looking ahead): the last real reaction, or $t_{\mathrm{end}}$. So the next batch may start
   afresh from the current configuration with new bounds. (More precisely: given the whole history of the
   construction, attempt times and labels included, each reaction $r$ fires at rate $\rho_r(\vec{X}(t^-))$ at every
-  instant, and every decision to end a batch or choose the next $N$ uses only the past; so the
-  concatenated batches form the CTMC.) Knowing $G \ge N$ reveals nothing about attempts after attempt $N$
+  instant, and every decision to end a batch or choose the next $H$ uses only the past; so the
+  concatenated batches form the CTMC.) Knowing $G \ge H$ reveals nothing about attempts after attempt $H$
   (labels are i.i.d.).
 * **Stopping at $t_{\mathrm{end}}$.** The batch *straddles* $t_{\mathrm{end}}$ when its last attempt would
   come after $t_{\mathrm{end}}$. Then by fact 3 the number of attempts before $t_{\mathrm{end}}$ is
@@ -378,55 +378,55 @@ from this one.
   $t_{\mathrm{end}}$ has exactly the right distribution; information about the future that was sampled
   along the way is discarded, which is harmless because the future depends on the past only through the
   configuration at $t_{\mathrm{end}}$. No rejection sampling is involved.
-* The choice of $N$ (below) depends only on $\vec{x}^0$ and on earlier batches, never on randomness drawn
-  in the current batch, so it cannot bias the result. Any $1 \le N \le N_{\max}$ is correct; $N$ only
-  affects speed. (The cap $N_{\max} = 2^{40}$ keeps $N$ and the sampler parameters in the range where
+* The choice of $H$ (below) depends only on $\vec{x}^0$ and on earlier batches, never on randomness drawn
+  in the current batch, so it cannot bias the result. Any $1 \le H \le H_{\max}$ is correct; $H$ only
+  affects speed. (The cap $H_{\max} = 2^{40}$ keeps $H$ and the sampler parameters in the range where
   integer conversions are exact and the samplers' accuracy is established; see §6.)
-* With $N = 1$ the batch is exactly one Gillespie direct-method step.
+* With $H = 1$ the batch is exactly one Gillespie direct-method step.
 * Every reaction executed by a typical attempt has $l_r \gt 0$, i.e. is applicable everywhere in the box, so applying the
-  multinomial counts $S_r \nu_r$ one reaction type at a time, in any order, never makes a count
-  negative (the total consumption of each species is at most what $N$ reactions can consume, which
+  multinomial counts $S_r v_r$ one reaction type at a time, in any order, never makes a count
+  negative (the total consumption of each species is at most what $H$ reactions can consume, which
   the box guarantees is available). The exceptional reaction has $\rho_r(\vec{x}) \gt l_r \ge 0$, and the
   Gillespie step after an attempt with no reaction has $P(\vec{x}) \gt 0$ (either $P(\vec{x}) \ge L \gt 0$, or $L = 0$, which forces
   $G = 0$ and $\vec{x} = \vec{x}^0$), so both are applicable too.
 
 No step anywhere rejects-and-retries or discards a sampled reaction.
 
-## 5. Choosing $N$
+## 5. Choosing $H$
 
 The trade-off: a longer batch can contain more reactions, but it needs a wider box, so $\delta$ grows
-roughly in proportion to $N$, and a batch ends at its first exceptional attempt, which comes after about
-$1/\delta$ attempts. If $N \delta \ll 1$, batches almost always run to their full length $N$, and a larger
-$N$ would give longer batches at no cost. If $N \delta \gg 1$, batches almost always end at an exceptional
-attempt well before $N$, and a smaller $N$ would give a narrower box, a smaller $\delta$, and therefore
+roughly in proportion to $H$, and a batch ends at its first exceptional attempt, which comes after about
+$1/\delta$ attempts. If $H \delta \ll 1$, batches almost always run to their full length $H$, and a larger
+$H$ would give longer batches at no cost. If $H \delta \gg 1$, batches almost always end at an exceptional
+attempt well before $H$, and a smaller $H$ would give a narrower box, a smaller $\delta$, and therefore
 *longer* batches. The best choice lies in between, at about one expected exceptional attempt per batch.
 
-Quantitatively, the number $K$ of real reactions in a batch is $\min(G+1, N)$ (ignoring
+Quantitatively, the number $K$ of real reactions in a batch is $\min(G+1, H)$ (ignoring
 $t_{\mathrm{end}}$): the reactions of the typical attempts, plus one more if the batch ends with an exceptional attempt.
 Its expected value is
 
 ```math
-\mathrm{E}[K] = \sum_{j=0}^{N-1} (1-\delta)^j = \frac{1-(1-\delta)^N}{\delta},
+\mathrm{E}[K] = \sum_{j=0}^{H-1} (1-\delta)^j = \frac{1-(1-\delta)^H}{\delta},
 ```
 
-and a batch costs $O(m)$ regardless of $N$ (one geometric, one multinomial over the channels with
+and a batch costs $O(m)$ regardless of $H$ (one geometric, one multinomial over the channels with
 $l_r \gt 0$, one Erlang variate, at most one exceptional attempt and one Gillespie step). For large counts,
-$\delta(N) \approx \kappa (N-1)$, where $\kappa = O(1/Q)$ (the uncertainty added per reaction of
-look-ahead) depends on the state and $Q$ is the scale of the relevant counts. Writing $y = N \delta(N)$
-(the expected number of exceptional attempts among $N$ attempts), $\mathrm{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
-which is maximized at $y \approx 1.26$ and is flat near its maximum. So we aim for $N \delta(N) \approx c$
-with a tunable target $c$ (`target_exceptions`, default $1$), giving $N = \Theta(\sqrt{Q})$ and
+$\delta(H) \approx \kappa (H-1)$, where $\kappa = O(1/Q)$ (the uncertainty added per reaction of
+look-ahead) depends on the state and $Q$ is the scale of the relevant counts. Writing $y = H \delta(H)$
+(the expected number of exceptional attempts among $H$ attempts), $\mathrm{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
+which is maximized at $y \approx 1.26$ and is flat near its maximum. So we aim for $H \delta(H) \approx c$
+with a tunable target $c$ (`target_exceptions`, default $1$), giving $H = \Theta(\sqrt{Q})$ and
 $\mathrm{E}[K] = \Theta(\sqrt{Q})$ reactions per $O(m)$ work.
 
-The controller is multiplicative and cheap: each batch starts from the $N$ suggested by the previous
-batch; after computing the bounds it computes $y = N\delta$; if $y \gt 3c$ the bounds are recomputed with
-$N \leftarrow \max(1, \min(N-1, \lfloor N\sqrt{c/y} \rfloor))$ (this is rare: only after the
-configuration changes abruptly); the suggestion for the next batch is $N \min(\sqrt{c/y}, 2)$ (or $2N$
-if $y = 0$, e.g. when $D = 0$), clamped to $[1, N_{\max}]$. Since $y$ grows roughly like $N^2$, the
+The controller is multiplicative and cheap: each batch starts from the $H$ suggested by the previous
+batch; after computing the bounds it computes $y = H\delta$; if $y \gt 3c$ the bounds are recomputed with
+$H \leftarrow \max(1, \min(H-1, \lfloor H\sqrt{c/y} \rfloor))$ (this is rare: only after the
+configuration changes abruptly); the suggestion for the next batch is $H \min(\sqrt{c/y}, 2)$ (or $2H$
+if $y = 0$, e.g. when $D = 0$), clamped to $[1, H_{\max}]$. Since $y$ grows roughly like $H^2$, the
 factor $\sqrt{c/y}$ is the correction that would bring $y$ to $c$ in one step, and the factor 2 limits
-how fast $N$ can grow. The fixed point $y = c$ reaches at least 99% of the value of $\mathrm{E}[K]$ at
-the best $N$ on all five benchmark CRNs, and the iteration contracts locally whenever
-$y \propto N^\alpha$ with $\alpha \lt 4$.
+how fast $H$ can grow. The fixed point $y = c$ reaches at least 99% of the value of $\mathrm{E}[K]$ at
+the best $H$ on all five benchmark CRNs, and the iteration contracts locally whenever
+$y \propto H^\alpha$ with $\alpha \lt 4$.
 
 ### Gillespie steps where batches would be short
 
@@ -434,13 +434,13 @@ A batch costs several times as much as one Gillespie direct-method step (bounds,
 and a multinomial variate, plus usually an exceptional attempt), so when even the best batch yields only a
 few reactions (typically because a species with a large share of the total propensity has a small count,
 as $X_1$ in the troughs of the Oregonator) Gillespie steps are cheaper per reaction. Before each batch,
-leapex computes $\mathrm{E}[K] = (1-(1-\delta)^N)/\delta$ from the bounds already in hand, without sampling.
+leapex computes $\mathrm{E}[K] = (1-(1-\delta)^H)/\delta$ from the bounds already in hand, without sampling.
 If it is below a threshold $\theta$ (`direct_threshold`, default 5, measured on the benchmark CRNs), leapex
 takes a block of 32 Gillespie steps instead, then evaluates the bounds again (which also keeps adapting
-the suggested $N$). It returns to batches when $\mathrm{E}[K]$ exceeds $1.25 \theta$; the gap between the
+the suggested $H$). It returns to batches when $\mathrm{E}[K]$ exceeds $1.25 \theta$; the gap between the
 two thresholds (*hysteresis*) keeps leapex from switching back and forth when $\mathrm{E}[K]$ hovers near
-$\theta$. For long batches the exact evaluation is skipped: since $\mathrm{E}[K] \ge N(1-e^{-y})/y$ and
-$y \le 3c$ after the controller, $N \ge 3c\theta/(1-e^{-3c})$ already guarantees
+$\theta$. For long batches the exact evaluation is skipped: since $\mathrm{E}[K] \ge H(1-e^{-y})/y$ and
+$y \le 3c$ after the controller, $H \ge 3c\theta/(1-e^{-3c})$ already guarantees
 $\mathrm{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
 and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leapex runs
 the batch algorithm alone.
@@ -479,7 +479,7 @@ species. The other quantities are just as benign:
 BTPE, a rejection method, otherwise) has two cancellations whose error grows like $n \cdot 2^{-54}$: BINV
 computes $(1-p)^n$ as `q.powf(n)` with $q = 1-p$ already rounded, and BTPE's final test takes logarithms
 of ratios close to 1 that are then multiplied by about $n$. At $n \approx 2^{40}$ (reachable when all
-propensities are constant, so nothing limits $N$) this is an error of about $10^{-4}$ per variate; at
+propensities are constant, so nothing limits $H$) this is an error of about $10^{-4}$ per variate; at
 $n = 2^{50}$ we measured 6.7% too many zeros. In addition its BTPE region 3 truncates left-tail candidates
 in $(-1, 0)$ to 0 instead of rejecting them (the reference algorithm takes the floor), which roughly
 doubles $\Pr[X=0]$ just above $np = 10$ (measured: $z = +61$ over $10^8$ draws). leapex therefore uses a
@@ -505,11 +505,11 @@ The remaining floating-point error is the same kind of error (a few ulps in a pr
 ## 7. Complexity
 
 Assume constant numbers of species and reactions, constant stoichiometry, and that the counts of the
-species that matter stay $\ge Q$. Then $\kappa = \Theta(1/Q)$, $N = \Theta(\sqrt Q)$, each batch costs
+species that matter stay $\ge Q$. Then $\kappa = \Theta(1/Q)$, $H = \Theta(\sqrt Q)$, each batch costs
 $O(1)$ and simulates $\Theta(\sqrt Q)$ reactions in expectation, so simulating $\ell$ reactions costs
 $O(1 + \ell/\sqrt Q)$ expected time. For example, $t$ units of time of a CRN with $\Theta(n)$
 total propensity cost $O(t\sqrt n)$ rather than Gillespie's $O(t n)$. When some relevant count is
-small, $N$ shrinks automatically, and once batches would be shorter than about 5 reactions leapex switches
+small, $H$ shrinks automatically, and once batches would be shorter than about 5 reactions leapex switches
 to Gillespie steps (§5), so it is never much slower than the direct method. §8 compares this with the
 complexity of related algorithms.
 
@@ -522,7 +522,7 @@ equation), up to floating-point rounding. That sets them apart from
 [tau-leaping](https://en.wikipedia.org/wiki/Tau-leaping) ([Gillespie 2001](https://doi.org/10.1063/1.1378322))
 and its relative R-leaping ([Auger, Chatelain & Koumoutsakos 2006](https://doi.org/10.1063/1.2218339)),
 which also execute many reactions per step, but do so by *assuming* that the propensities stay constant
-during the step (for a fixed time $\tau$, or for a fixed number $N$ of reactions). That assumption
+during the step (for a fixed time $\tau$, or for a fixed number $H$ of reactions). That assumption
 introduces an error that depends on the step size and does not average out over many runs, and in their
 basic forms these methods can even drive counts negative. The exact algorithms below start from the same
 intuition, that propensities change little over a short stretch of a simulation, but instead of ignoring
@@ -530,9 +530,9 @@ the change they bound it and correct for it exactly, by rejection or by thinning
 
 | | Gillespie direct method | RSSA | ER-leap | batss | leapex |
 |---|---|---|---|---|---|
-| reactions per step | 1 | 1 | exactly $N$ | random, about $\sqrt n$ | random, about $\sqrt Q$ |
-| sampled together | (nothing) | (nothing) | $N$ reactions proposed from upper bounds, accepted or rejected as a whole | a collision-free run of a transformed CRN | the typical attempts |
-| needs the configuration | every step | candidates that fail the cheap test (one propensity) | proposals that fail the cheap test (replay of $N$ reactions, may be rejected) | the collision | the exceptional attempt (one propensity); it ends the batch |
+| reactions per step | 1 | 1 | exactly $H$ | random, about $\sqrt n$ | random, about $\sqrt Q$ |
+| sampled together | (nothing) | (nothing) | $H$ reactions proposed from upper bounds, accepted or rejected as a whole | a collision-free run of a transformed CRN | the typical attempts |
+| needs the configuration | every step | candidates that fail the cheap test (one propensity) | proposals that fail the cheap test (replay of $H$ reactions, may be rejected) | the collision | the exceptional attempt (one propensity); it ends the batch |
 | work per reaction, large counts | constant | constant | about $Q^{-1/3}$ | about $(\log n)/\sqrt n$, divided by the fraction of active reactions | about $Q^{-1/2}$ |
 | extended precision | no | no | no | `f128` | no |
 
@@ -568,32 +568,32 @@ sampled at once.
 
 ER-leap, for "exact R-leap" ([Mjolsness, Orendorff, Chatelain & Koumoutsakos 2009](https://doi.org/10.1063/1.3078490);
 [free version](https://pmc.ncbi.nlm.nih.gov/articles/PMC2852436/)), is leapex's closest relative. Each
-step executes exactly $N$ reactions, and its bounds are essentially leapex's: each count after $j$ of the
-$N$ reactions is bounded by $`\#S + j \min_r \nu_{r,S}`$ and $`\#S + j \max_r \nu_{r,S}`$, which is the box of
-§2. In our notation, a step proposes the counts $S$ of its $N$ reactions from
-$\mathrm{Multinomial}(N, u/U)$ and their total duration $\tau$ from $\mathrm{Erlang}(N, L)$, and accepts
+step executes exactly $H$ reactions, and its bounds are essentially leapex's: each count after $j$ of the
+$H$ reactions is bounded by $`\#S + j \min_r v_{r,S}`$ and $`\#S + j \max_r v_{r,S}`$, which is the box of
+§2. In our notation, a step proposes the counts $S$ of its $H$ reactions from
+$\mathrm{Multinomial}(H, u_1/U, \dots, u_m/U)$ and their total duration $\tau$ from $\mathrm{Erlang}(H, L)$, and accepts
 the whole proposal at once with probability
 
 ```math
 \underline{P} = \prod_r \left(\frac{l_r}{u_r}\right)^{S_r} e^{-\tau D}.
 ```
 
-Otherwise it samples an order of the $N$ reactions and their individual waiting times, replays them with
+Otherwise it samples an order of the $H$ reactions and their individual waiting times, replays them with
 exact propensities, and then either accepts the proposal or rejects it and starts over with a new one.
-$N$ is adjusted by $\pm 1$ at a time to keep the early-acceptance probability near $1 - 1/N$, which
-balances the constant cost of a proposal against the $O(N)$ cost of a replay. Compared with leapex:
+$H$ is adjusted by $\pm 1$ at a time to keep the early-acceptance probability near $1 - 1/H$, which
+balances the constant cost of a proposal against the $O(H)$ cost of a replay. Compared with leapex:
 
-* **A failed cheap test.** In ER-leap it costs a replay of all $N$ reactions and may discard the whole
+* **A failed cheap test.** In ER-leap it costs a replay of all $H$ reactions and may discard the whole
   proposal; in leapex it costs one propensity evaluation (plus at most one Gillespie step) and merely ends
   the batch, so no work is ever discarded. This changes the asymptotics. ER-leap's early-rejection
-  probability $1 - \underline{P}$ is about $2N\delta$, which grows like $N^2/Q$ (each of the $N$ proposed
-  reactions sees a box whose width is proportional to $N$), and keeping it near $1/N$ limits $N$ to about
+  probability $1 - \underline{P}$ is about $2H\delta$, which grows like $H^2/Q$ (each of the $H$ proposed
+  reactions sees a box whose width is proportional to $H$), and keeping it near $1/H$ limits $H$ to about
   $Q^{1/3}$ and the work per reaction to about $Q^{-1/3}$. The paper measured CPU times growing like
   $n^{0.65}$ and $n^{0.58}$ on its two scaling benchmarks (a Galton–Watson process and a dimerization),
   against $n^{0.99}$ and $n^{0.86}$ for SSA. leapex expects about one exceptional attempt per batch, at no
-  extra cost, so $N \approx \sqrt Q$ and the work per reaction is about $Q^{-1/2}$.
-* **Batch length.** An ER-leap step contains exactly $N$ reactions; a leapex batch contains a random number
-  between 1 and $N$ (unless it reaches $t_{\mathrm{end}}$), because it stops at its first exceptional
+  extra cost, so $H \approx \sqrt Q$ and the work per reaction is about $Q^{-1/2}$.
+* **Batch length.** An ER-leap step contains exactly $H$ reactions; a leapex batch contains a random number
+  between 1 and $H$ (unless it reaches $t_{\mathrm{end}}$), because it stops at its first exceptional
   attempt.
 * **Time.** ER-leap proposes durations from an Erlang distribution with the *lower* total rate $L$ and
   corrects for that with the factor $e^{-\tau D}$ in its acceptance probability. In leapex the elapsed time
@@ -655,7 +655,7 @@ exact; none is needed for the five benchmark CRNs of the batss paper, but the fi
 for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 
 * **Batch-ending reactions.** The bounds only need to hold where attempts happen, and every attempt
-  happens after at most $N-1$ reactions, all executed by *typical* attempts. Choose (from $\vec{x}^0$ and
+  happens after at most $H-1$ reactions, all executed by *typical* attempts. Choose (from $\vec{x}^0$ and
   the past only) a set $Z$ of reactions whose occurrence at a typical attempt ends the batch, like an
   exceptional attempt does. Then the box only
   needs $d^\pm_S$ over reactions outside $Z$, so species changed only by $Z$-reactions get a point box.
@@ -683,7 +683,7 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
   distributions (closed forms, or the CME solved by a matrix exponential) by chi-square tests, for a dozen
   CRNs with first- to third-order reactions, reversible reactions, catalysts, null reactions and open
   systems, each under settings that force every branch: the default, batches only, fixed
-  $N \in \lbrace 2, 9, 10^4 \rbrace$, a large $c$, and the reference Gillespie method; also with many
+  $H \in \lbrace 2, 9, 10^4 \rbrace$, a large $c$, and the reference Gillespie method; also with many
   intermediate stops, and against rebop.
 * `scripts/mutation_test.py` builds variants of the batch step with deliberately introduced subtle bugs
   (an attempt rate 2% too high, bounds valid for one reaction too few, an off-by-one in the attempt
@@ -692,7 +692,7 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
   cancellation-free differences at counts near $10^{15}$, and the samplers (including the binomial
   regressions of §6).
 * An independent review re-derived the exactness argument, brute-forced the bounds over about 24,000
-  small cases (a CRN, a configuration and an $N$) with exact integers, and compared a separate
+  small cases (a CRN, a configuration and an $H$) with exact integers, and compared a separate
   transcription of §4-§5 with exact CME distributions over about $10^8$ sample paths, finding no discrepancy.
 
 ## Notation and terms
@@ -705,10 +705,10 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $V$ | volume (default $n$) |
 | $k_r$ | rate constant given by the user (1 when not written) |
 | $m_{r,S}$, $o_r$ | molecules of species $S$ consumed by reaction $r$; their total over $S$ (the order of $r$) |
-| $\nu_r$ | net change vector of $r$: what one occurrence of $r$ adds to $\vec{x}$ |
+| $v_r$ | net change vector of $r$: what one occurrence of $r$ adds to $\vec{x}$ |
 | $\rho_r(\vec{x})$, $P(\vec{x})$ | propensity of $r$ (the rate at which $r$ occurs in configuration $\vec{x}$); total propensity $P(\vec{x}) = \sum_r \rho_r(\vec{x})$ |
 | linear factor | $`\max(\#S - j, 0)`$, the number of molecules available for the $j$-th reactant copy of $S$ |
-| $N$, $h$ | batch length (the most real reactions a batch may contain); $h = N-1$, the most reactions that precede any attempt of the batch |
+| $H$, $h$ | maximum batch length (the most real reactions a batch may contain); $h = H-1$, the most reactions that precede any attempt of the batch |
 | $d^-_S$, $d^+_S$ | the largest number of molecules of $S$ that one reaction can remove; that it can add |
 | $\vec{x}^0$, $`\#S^0`$ | configuration at the start of a batch; count of species $S$ in it |
 | box $[\vec{x}^{\mathrm{lo}}, \vec{x}^{\mathrm{hi}}]$ | contains every configuration reachable from $\vec{x}^0$ by at most $h$ reactions; its corners have counts $`\#S^{\mathrm{lo}}`$, $`\#S^{\mathrm{hi}}`$ |
@@ -720,16 +720,16 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | exceptional attempt | an attempt (probability $\delta$) whose outcome depends on the current configuration; it ends the batch |
 | no reaction | what an exceptional attempt executes with probability $(U - P(\vec{x}))/D$; leapex follows it with one Gillespie step |
 | $G$ | number of typical attempts before the first exceptional one, $\mathrm{Geometric}(\delta)$ |
-| $k$ | number of attempts in a batch, $\min(G+1, N)$ |
+| $k$ | number of attempts in a batch, $\min(G+1, H)$ |
 | $T$ | time from the start of a batch to its last attempt, $\mathrm{Erlang}(k, U)$ |
-| $J$, $S_r$ | number of typical attempts in the batch, $\min(G, N)$; how many of them execute reaction $r$ (multinomial) |
+| $J$, $S_r$ | number of typical attempts in the batch, $\min(G, H)$; how many of them execute reaction $r$ (multinomial) |
 | $t_{\mathrm{end}}$, $M$ | the time to stop at; the number of attempts before it when a batch straddles it (binomial) |
 | $K$ | number of real reactions in a batch |
-| $y$ | $N\delta$, the expected number of exceptional attempts among $N$ attempts |
+| $y$ | $H\delta$, the expected number of exceptional attempts among $H$ attempts |
 | $c$ | the target for $y$ (`target_exceptions`, default 1) |
-| $\kappa$, $Q$ | $\delta \approx \kappa (N-1)$; $Q$ is the scale of the counts that matter, and $\kappa = O(1/Q)$ |
+| $\kappa$, $Q$ | $\delta \approx \kappa (H-1)$; $Q$ is the scale of the counts that matter, and $\kappa = O(1/Q)$ |
 | $\theta$ | `direct_threshold` (default 5): below this many expected reactions per batch, leapex takes Gillespie steps |
-| $N_{\max}$ | $2^{40}$, the largest batch length |
+| $H_{\max}$ | $2^{40}$, the largest allowed $H$ |
 
 ## References
 
