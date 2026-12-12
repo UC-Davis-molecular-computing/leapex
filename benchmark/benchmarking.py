@@ -126,6 +126,10 @@ SPEC_BY_NAME = {spec.name: spec for spec in SPECS}
 
 BACKENDS = ("leapex", "batss", "rebop")
 
+LEAPEX_VARIANTS: dict[str, dict[str, Any]] = {"leapex": {}, "leapex-multibatch": {"multibatch": True}}
+"""leapex backends and the ``leapex.Simulation`` options they use: "leapex-multibatch" is leapex with
+multibatches (ALGORITHM.md §11). Only examples/multibatch.ipynb measures it."""
+
 
 # --- simulators ---------------------------------------------------------------------------------
 
@@ -211,8 +215,8 @@ def rebop_core_runner(model: Any, init: dict[str, int], end: float, seed: int) -
 def make_runner(backend: str, spec: CRNSpec, n: int, seed: int = 1, **kwargs: Any) -> tuple[Callable[[], None], Callable[[], None], Callable[[], dict]]:
     """Return (run, rewind, stats): run simulates [0, end_time]; rewind restores time 0."""
     end = spec.end_time
-    if backend == "leapex":
-        sim = leapex_simulation(spec, n, seed, **kwargs)
+    if backend in LEAPEX_VARIANTS:
+        sim = leapex_simulation(spec, n, seed, **LEAPEX_VARIANTS[backend], **kwargs)
 
         def run() -> None:
             sim.run(end, end, stopping_interval=end, timer=False)
@@ -247,9 +251,9 @@ def runtime_path(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> Path
     return data_dir / f"{spec.name}_runtime_{backend}_t{spec.end_time}.json"
 
 
-def stats_path(spec: CRNSpec, data_dir: Path = DATA_DIR) -> Path:
-    """Path of the JSON file caching leapex's work counters on ``spec``, keyed by n."""
-    return data_dir / f"{spec.name}_stats_leapex_t{spec.end_time}.json"
+def stats_path(spec: CRNSpec, data_dir: Path = DATA_DIR, backend: str = "leapex") -> Path:
+    """Path of the JSON file caching a leapex backend's work counters on ``spec``, keyed by n."""
+    return data_dir / f"{spec.name}_stats_{backend}_t{spec.end_time}.json"
 
 
 def load_runtimes(spec: CRNSpec, backend: str, data_dir: Path = DATA_DIR) -> dict[int, float]:
@@ -364,9 +368,11 @@ def benchmark(
         warm_up(backend)
     for spec in specs:
         data = {b: load_runtimes(spec, b, data_dir) for b in backends}
-        all_stats: dict[str, dict] = {}
-        if "leapex" in backends and stats_path(spec, data_dir).exists():
-            all_stats = json.loads(stats_path(spec, data_dir).read_text())
+        all_stats: dict[str, dict[str, dict]] = {}  # leapex backend -> n -> work counters
+        for backend in backends:
+            if backend in LEAPEX_VARIANTS:
+                path = stats_path(spec, data_dir, backend)
+                all_stats[backend] = json.loads(path.read_text()) if path.exists() else {}
         previous: dict[str, tuple[int, float]] = {}
         stopped: dict[str, list[int]] = {}  # backend -> sizes it will not measure in this run
         for i, n in enumerate(pop_sizes):
@@ -384,9 +390,9 @@ def benchmark(
                 previous[backend] = (n, seconds)
                 data[backend][n] = seconds
                 _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
-                if backend == "leapex":
-                    all_stats[str(n)] = stats
-                    _write_json(stats_path(spec, data_dir), all_stats)
+                if backend in all_stats:
+                    all_stats[backend][str(n)] = stats
+                    _write_json(stats_path(spec, data_dir, backend), all_stats[backend])
                 extra = ""
                 if stats.get("batches"):
                     extra = f"  ({stats['reactions'] / stats['batches']:.1f} reactions/batch)"
@@ -397,11 +403,11 @@ def benchmark(
         for backend, skipped in stopped.items():
             for m in skipped:
                 data[backend].pop(m, None)
-                if backend == "leapex":
-                    all_stats.pop(str(m), None)
+                if backend in all_stats:
+                    all_stats[backend].pop(str(m), None)
             _write_json(runtime_path(spec, backend, data_dir), [[k, v] for k, v in sorted(data[backend].items())])
-            if backend == "leapex":
-                _write_json(stats_path(spec, data_dir), all_stats)
+            if backend in all_stats:
+                _write_json(stats_path(spec, data_dir, backend), all_stats[backend])
 
 
 # --- plotting -------------------------------------------------------------------------------------
@@ -410,6 +416,7 @@ STYLE = {
     "leapex": dict(marker="o", color="#1b7837"),
     "batss": dict(marker="s", color="#2166ac"),
     "rebop": dict(marker="^", color="#b2182b"),
+    "leapex-multibatch": dict(marker="D", color="#762a83"),
 }
 
 

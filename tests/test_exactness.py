@@ -12,7 +12,12 @@ branch of the batch algorithm:
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
   exceptional attempt, which mostly executes no reaction and is followed by a Gillespie step),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
-* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch).
+* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch),
+* multibatches (every exceptional attempt decided inside the batch by slot lookups), adaptive and
+  with fixed batch lengths 2 (lookups into earlier slots), 9 (some hard reactions, so settlements
+  and lookups into the settled prefix) and 100 (a box wider than the counts, so nearly every reaction
+  is hard; unlike a single batch, a multibatch must step through every attempt of its box, so a
+  much wider box would only make the test slow), and a large target.
 
 All batches that straddle the observation time exercise the exact stopping rule. Each setting also
 asserts the work counters it is meant to exercise, so coverage cannot silently disappear. (At the small
@@ -54,6 +59,12 @@ SETTINGS: list[tuple[str, dict[str, Any]]] = [
     ("N=10000", {"batch_length": 10_000}),
     ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
     ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
+    ("multibatch", {"multibatch": True}),
+    ("multibatch only", {"multibatch": True, "direct_threshold": 0}),
+    ("multibatch N=2", {"multibatch": True, "batch_length": 2}),
+    ("multibatch N=9", {"multibatch": True, "batch_length": 9}),
+    ("multibatch N=100", {"multibatch": True, "batch_length": 100}),
+    ("multibatch target=64", {"multibatch": True, "target_exceptions": 64.0, "direct_threshold": 0}),
 ]
 
 # Work counters each setting must have exercised (checked after sampling).
@@ -63,6 +74,11 @@ EXPECTED_COUNTERS: dict[str, Callable[[dict[str, int]], bool]] = {
     "N=9": lambda st: st["batches"] > 0 and st["no_reaction_attempts"] > 0 and st["direct_steps"] == 0,
     "N=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
     "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "multibatch only": lambda st: st["batches"] > 0 and st["direct_steps"] == 0 and st["gillespie_steps"] == 0,
+    "multibatch N=2": lambda st: st["lookups"] > 0 and st["revealed_labels"] > 0 and st["gillespie_steps"] == 0,
+    "multibatch N=9": lambda st: st["exceptional_attempts"] > 0 and st["gillespie_steps"] == 0,
+    "multibatch N=100": lambda st: st["settlements"] > 0 and st["gillespie_steps"] == 0,
+    "multibatch target=64": lambda st: st["batches"] > 0 and st["gillespie_steps"] == 0,
 }
 
 
@@ -146,7 +162,11 @@ class TestClosedForms(ExactnessTestCase):
             """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [a >> None], **kw)
 
-        settings = [("default", {}), ("batches only", {"direct_threshold": 0})]
+        settings = [
+            ("default", {}),
+            ("batches only", {"direct_threshold": 0}),
+            ("multibatch", {"multibatch": True}),
+        ]
         stats = self.check(
             "decay into direct mode", make, t, binomial_pmf(n, math.exp(-t)), lambda r: int(r[0]),
             samples=samples, settings=settings,
@@ -185,6 +205,8 @@ class TestClosedForms(ExactnessTestCase):
             ("default", {}),
             ("N=200", {"batch_length": 200}),
             ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
+            ("multibatch", {"multibatch": True}),
+            ("multibatch target=64", {"multibatch": True, "target_exceptions": 64.0, "direct_threshold": 0}),
         ]
         self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
 
@@ -218,6 +240,11 @@ class TestCME(ExactnessTestCase):
         stats = self.cme_check("dimerization", [(2 * m | d).k(1).r(1)], {m: 100}, 0.5)
         labels = [label for label, _ in SETTINGS]
         self.assertGreater(stats[labels.index("target=0.05")]["bound_recomputations"], SAMPLES)
+        # D starts at 0, so D -> 2M is hard at first while 2M -> D is easy: settlements, then lookups
+        # that land in the settled prefix
+        mb9 = stats[labels.index("multibatch N=9")]
+        self.assertGreater(mb9["settlements"], 0, mb9)
+        self.assertGreater(mb9["prefix_lookups"], 0, mb9)
 
     def test_bimolecular_reversible(self) -> None:
         """A + B <-> C from A = 30, B = 20."""
@@ -278,6 +305,8 @@ class TestExactStoppingTimes(unittest.TestCase):
             ("batches only", {"direct_threshold": 0}),
             ("N=30", {"batch_length": 30}),
             ("target=8", {"target_exceptions": 8, "direct_threshold": 0}),
+            ("multibatch only", {"multibatch": True, "direct_threshold": 0}),
+            ("multibatch N=30", {"multibatch": True, "batch_length": 30}),
         ]:
             with self.subTest(setting=label):
                 sim = Simulation({m: 100}, rxns, seed=7, **kwargs)

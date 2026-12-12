@@ -19,10 +19,11 @@ class LeapexSimulator:
         init_config: list[int],
         reactions: list[tuple[list[int], list[int], float]],
         seed: int | None = None,
-        target_exceptions: float = 1.0,
+        target_exceptions: float | None = None,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
+        multibatch: bool = False,
     ) -> None: ...
     def run(self, t_max: float, max_wallclock_time: float | None = None, stop_when_silent: bool = False) -> None:
         """
@@ -76,6 +77,8 @@ class LeapexSimulator:
     """Maximum number of typical attempts whose reactions are drawn individually rather than by sequential binomials."""
     direct_threshold: float
     """Below this expected number of reactions per batch, Gillespie steps are used instead of batches (0: batches only)."""
+    multibatch: bool
+    """Whether batches are multibatches (all ``N`` attempts, exceptional ones decided by slot lookups)."""
     @property
     def in_direct_mode(self) -> bool:
         """True while Gillespie steps are used because batches would be short."""

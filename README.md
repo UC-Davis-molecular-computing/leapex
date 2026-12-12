@@ -351,9 +351,13 @@ lists the differences).
   the configuration, so they are not simulated or counted.
 * Mass-action rate units (`.k(..., units=RateConstantUnits.mass_action)`) are converted for reactions of
   any order.
-* Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, the expected
-  number of exceptional attempts per batch that the batch-length controller aims for), `direct_threshold`
-  (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
+* Optional tuning parameters (none affects correctness): `target_exceptions` (default 1, or 4 with
+  `multibatch`; the expected number of exceptional attempts per batch that the batch-length controller
+  aims for), `direct_threshold` (default 5: below this many expected reactions per batch, use Gillespie
+  steps; 0 = batches only), `multibatch` (default false; experimental: every batch runs all of its
+  attempts and decides its exceptional attempts by slot lookups inside the batch instead of ending at
+  the first one, which is 1.4-2.2 times faster per reaction on the benchmark CRNs at large counts; see
+  [ALGORITHM.md §11](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md#11-multibatches-optional)),
   `max_batch_length`, and `batch_length` (a fixed batch length, for testing); batch lengths are limited
   to $2^{40}$.
 
@@ -371,6 +375,9 @@ lists the differences).
 * [`examples/phase_clock.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/phase_clock.ipynb):
   the leader-driven phase clock of Angluin, Aspnes and Eisenstat, a CRN with a single leader molecule: how much of
   it leapex simulates with Gillespie steps, what limits the length of its batches, and a check against rebop.
+* [`examples/multibatch.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/multibatch.ipynb):
+  run time of leapex with and without multibatches on the eleven CRNs above (`python benchmark/run_multibatch.py`
+  regenerates the data).
 * [`benchmark/benchmark.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/benchmark.ipynb): run time of leapex vs batss vs rebop on those
   CRNs, from $n = 10^2$ to $10^{10}$ (`python benchmark/run_benchmarks.py` regenerates the data).
 * [`benchmark/data/challenges/summary.md`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/benchmark/data/challenges/summary.md):

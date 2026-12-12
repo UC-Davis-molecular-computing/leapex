@@ -73,8 +73,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     (
         "bounds_one_reaction_short",
         "src/simulator.rs",
-        "            self.compute_bounds(n - 1);\n            let y = self.exceptions_per_batch(n);",
-        "            self.compute_bounds(n.saturating_sub(2));\n            let y = self.exceptions_per_batch(n);",
+        "            self.compute_bounds(n - 1);\n            let c = self.effective_target();",
+        "            self.compute_bounds(n.saturating_sub(2));\n            let c = self.effective_target();",
         "adaptive bounds cover N-2 instead of N-1 reactions (invalid for the last attempt)",
     ),
     (
@@ -122,6 +122,68 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
         "        self.stats.reactions += 1;\n"
         "        Step::Progress",
         "after an attempt with no reaction, the next reaction happens immediately (its waiting time is dropped)",
+    ),    (
+        "mb_straddle_counts_attempt_n",
+        "src/simulator/multibatch.rs",
+        "binomial(&mut self.rng, n - 1, fraction)",
+        "binomial(&mut self.rng, n, fraction)",
+        "multibatch: when attempt N falls after t_end, attempt N itself is also counted as possibly before t_end",
+    ),
+    (
+        "mb_exceptional_fraction_skewed",
+        "src/simulator/multibatch.rs",
+        "let p = d / u;\n            let rate",
+        "let p = 1.02 * d / u;\n            let rate",
+        "multibatch: 2% too many exceptional slots",
+    ),
+    (
+        "mb_lookup_sees_own_slot",
+        "src/simulator/multibatch.rs",
+        "let v = if slot >= self.attempt { 0 } else { self.slot_change(slot, s) };",
+        "let v = if slot > self.attempt { 0 } else { self.slot_change(slot, s) };",
+        "multibatch: a lookup landing on the current attempt's own slot treats it as an earlier typical attempt",
+    ),
+    (
+        "mb_slot_coin_off_by_one",
+        "src/simulator/multibatch.rs",
+        "((z % width) as i64) < dm as i64 + v",
+        "((z % width) as i64) <= dm as i64 + v",
+        "multibatch: a slot coin succeeds with probability (d- + v + 1) / (d- + d+) instead of (d- + v) / (d- + d+)",
+    ),
+    (
+        "mb_prefix_coin_off_by_one",
+        "src/simulator/multibatch.rs",
+        "return z < self.config[s] - (self.x0[s] - b * dm);",
+        "return z <= self.config[s] - (self.x0[s] - b * dm);",
+        "multibatch: a lookup into the settled slots succeeds one value too often",
+    ),
+    (
+        "mb_hard_slot_left_unsettled",
+        "src/simulator/multibatch.rs",
+        "            self.mb.base = i;\n            return;",
+        "            self.mb.base = i - 1;\n            return;",
+        "multibatch: after a hard exceptional attempt its slot is not counted as settled (later treated as typical)",
+    ),
+    (
+        "mb_first_factor_without_prefix",
+        "src/simulator/multibatch.rs",
+        "                *t *= prefix;\n",
+        "                *t *= 1.0 + 0.0 * prefix;\n",
+        "multibatch: the first factor to look up ignores the lower-corner values of the factors before it",
+    ),
+    (
+        "mb_later_factors_skipped",
+        "src/simulator/multibatch.rs",
+        "            if z >= a && !lookup.coin(f.species, z - a) {",
+        "            if z >= top && !lookup.coin(f.species, z - a) {",
+        "multibatch: the later factors of a multi-factor propensity always pass (their lookups are skipped)",
+    ),
+    (
+        "mb_revealed_slots_counted_twice",
+        "src/simulator/multibatch.rs",
+        ".and_then(|slots| slots.checked_sub(self.mb.known.len() as u64))",
+        ".and_then(|slots| slots.checked_sub(self.mb.known.iter().filter(|k| k.exceptional).count() as u64))",
+        "multibatch: the final multinomial also covers the typical slots whose reactions lookups already drew",
     ),
 ]
 

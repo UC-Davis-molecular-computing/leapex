@@ -21,7 +21,7 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 * [2. Propensity bounds over a batch](#2-propensity-bounds-over-a-batch)
 * [3. Attempts at rate $U$ (why it is exact)](#3-attempts-at-rate-u-why-it-is-exact)
 * [4. One batch](#4-one-batch)
-* [5. Choosing $H$](#5-choosing-n)
+* [5. Choosing $H$](#5-choosing-h)
   * [Gillespie steps where batches would be short](#gillespie-steps-where-batches-would-be-short)
 * [6. Numerics: why no extended precision is needed](#6-numerics-why-no-extended-precision-is-needed)
 * [7. Complexity](#7-complexity)
@@ -31,6 +31,12 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
   * [batss](#batss)
 * [9. Possible extensions (exact, not implemented)](#9-possible-extensions-exact-not-implemented)
 * [10. How the implementation is verified](#10-how-the-implementation-is-verified)
+* [11. Multibatches (optional)](#11-multibatches-optional)
+  * [Slot lookups](#slot-lookups)
+  * [Deciding an exceptional attempt](#deciding-an-exceptional-attempt)
+  * [Hard reactions](#hard-reactions)
+  * [Why a multibatch is exact](#why-a-multibatch-is-exact)
+  * [Batch length, Gillespie steps and speed](#batch-length-gillespie-steps-and-speed)
 * [Notation and terms](#notation-and-terms)
 * [References](#references)
 
@@ -144,6 +150,15 @@ $\sqrt Q$, where $Q$ is the scale of the counts that the propensities depend on.
 contain only a few reactions, because some count that matters is small, leapex takes ordinary Gillespie
 steps instead. §5 explains how $H$ is chosen, which counts matter, and the exact rule for switching
 to Gillespie steps ("Gillespie steps where batches would be short").
+
+**Multibatches (optional).** A batch ends at its first exceptional attempt because resolving that attempt
+needs the configuration where it happens, so the typical attempts before it must be applied first. With
+the option `multibatch`, every batch instead runs all of its $H$ attempts and decides each exceptional
+attempt inside the batch. The probability that an exceptional attempt executes its reaction is built from
+averages over the earlier attempts of the batch, so it can be decided by looking up the reactions of one
+or a few randomly chosen earlier attempts, without computing the configuration. A batch can then contain
+several exceptional attempts, and on the benchmark CRNs leapex becomes 1.4-2.2 times as fast at large
+counts (§11).
 
 **Why it is exact.** Making attempts at a rate at least the total propensity, and letting the surplus
 attempts do nothing, is *uniformization*, a standard exact construction for continuous-time Markov chains. Batching changes
@@ -415,7 +430,7 @@ $\delta(H) \approx \kappa (H-1)$, where $\kappa = O(1/Q)$ (the uncertainty added
 look-ahead) depends on the state and $Q$ is the scale of the relevant counts. Writing $y = H \delta(H)$
 (the expected number of exceptional attempts among $H$ attempts), $\mathrm{E}[K] \approx (1-e^{-y})/\sqrt{\kappa y}$,
 which is maximized at $y \approx 1.26$ and is flat near its maximum. So we aim for $H \delta(H) \approx c$
-with a tunable target $c$ (`target_exceptions`, default $1$), giving $H = \Theta(\sqrt{Q})$ and
+with a tunable target $c$ (`target_exceptions`, default $1$; 4 for multibatches, §11), giving $H = \Theta(\sqrt{Q})$ and
 $\mathrm{E}[K] = \Theta(\sqrt{Q})$ reactions per $O(m)$ work.
 
 The controller is multiplicative and cheap: each batch starts from the $H$ suggested by the previous
@@ -443,7 +458,8 @@ $\theta$. For long batches the exact evaluation is skipped: since $\mathrm{E}[K]
 $y \le 3c$ after the controller, $H \ge 3c\theta/(1-e^{-3c})$ already guarantees
 $\mathrm{E}[K] \ge \theta$. The decision depends only on the current configuration and on earlier steps,
 and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leapex runs
-the batch algorithm alone.
+the batch algorithm alone. Multibatches apply this rule to the single batch the controller would choose
+for them (§11).
 
 ## 6. Numerics: why no extended precision is needed
 
@@ -694,6 +710,211 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 * An independent review re-derived the exactness argument, brute-forced the bounds over about 24,000
   small cases (a CRN, a configuration and an $H$) with exact integers, and compared a separate
   transcription of §4-§5 with exact CME distributions over about $10^8$ sample paths, finding no discrepancy.
+* Multibatches (§11) are tested the same way. `tests/test_exactness.py` also runs every CRN with
+  multibatches (adaptive, batches only, fixed $H \in \lbrace 2, 9, 100 \rbrace$, and $c = 64$), and their
+  counters confirm that lookups, revealed slots, settlements and lookups into settled slots all occur. A
+  Rust unit test compares the mean and variance with the binomial laws of $A \to \emptyset$ and
+  $A \rightleftharpoons B$ for fixed $H$ from 2 to 1000 and several targets. `scripts/mutation_test.py` adds
+  nine multibatch mutants (a lookup that treats the current attempt's own slot as an earlier one, an
+  off-by-one in a slot coin or in a lookup into settled slots, a hard attempt's slot left out of the settled
+  slots, revealed slots counted again by the final multinomial, ...).
+
+## 11. Multibatches (optional)
+
+A batch ends at its first exceptional attempt because resolving that attempt needs the configuration where
+it happens, so the typical attempts before it must be applied first; continuing the batch would cost one
+multinomial per exceptional attempt. With the option `multibatch` (off by default), leapex runs
+*multibatches* instead. A multibatch consists of exactly $H$ attempts (fewer if it reaches
+$t_{\mathrm{end}}$), all inside the box of §2, and decides its exceptional attempts one after another without
+computing the configuration (except for the hard reactions below), so that without hard reactions it
+needs only one multinomial however many exceptional attempts it contains. This is the counterpart of the
+*multibatching* of [Berenbrink et al. (2020)](https://arxiv.org/abs/2005.03584), implemented in ppsim
+([Doty & Severson 2021](https://doi.org/10.1007/978-3-030-85633-5_16)), in which a batch of a
+population-protocol simulation does not end at its first collision but continues with further
+collision-free runs. Like a batch, a multibatch computes the bounds once and draws one Erlang variate and
+one multinomial, and each exceptional attempt adds only a few random draws. A multibatch can therefore
+afford several exceptional attempts: by default the controller aims for $y = H\delta \approx 4$.
+
+```
+compute l, u (§2) and the hard reactions (below);  L, D, U, δ as in §2
+T = Erlang(H, rate U)                          # time of attempt H, relative to t
+if t + T > t_end:                              # the multibatch straddles t_end
+    M = Binomial(H - 1, (t_end - t)/T);  t_next = t_end     # attempts before t_end
+else:
+    M = H;  t_next = t + T
+i = 0;  b = 0                                  # slots 1..b are settled (applied to x)
+loop:                                          # the exceptional slots, in increasing order
+    i = i + G + 1, where G = infinity if D == 0 else Geometric(δ)
+    if i > M:  break
+    pick r with probability (u_r - l_r)/D
+    if r is hard:
+        Settle(i - 1)                          # x is now the configuration before attempt i
+        with probability (ρ_r(x) - l_r)/(u_r - l_r):  execute r
+        b = i
+    else:
+        DecideByLookups(r)                     # below; records the outcome of slot i
+Settle(M);  t = t_next
+
+Settle(b'):                                    # applies slots b+1..b' to x
+    S_1,...,S_m = Multinomial(number of typical slots in b+1..b' not yet revealed, l_1/L, ..., l_m/L)
+    x += sum_r S_r v_r
+    apply the revealed typical slots in b+1..b', then the exceptional slots in b+1..b' in slot order
+    b = b'
+```
+
+### Slot lookups
+
+Number the attempts of a multibatch $1, \dots, H$ (its *slots*), and let $\Delta_j \in ℤ^q$ be the change made
+by the attempt in slot $j$: $v_r$ if it executes reaction $r$, and $0$ if it executes no reaction. Attempt $i$
+happens in the configuration $\vec{x}^0 + \sum_{j \lt i} \Delta_j$, and every $\Delta_{j,S}$ lies in
+$[-d^-_S, d^+_S]$. Take a species $S$ whose lower corner is not clamped at 0, i.e. $`\#S^0 \ge h\,d^-_S`$, so
+that its box has width $`w_S = \#S^{\mathrm{hi}} - \#S^{\mathrm{lo}} = h(d^-_S + d^+_S)`$. Setting
+$\Delta_j = 0$ for $j \ge i$ (those attempts have not happened yet), the count of $S$ at attempt $i$
+satisfies
+
+```math
+\frac{\#S - \#S^{\mathrm{lo}}}{w_S} = \frac{1}{h} \sum_{j=1}^{h} \frac{d^-_S + \Delta_{j,S}}{d^-_S + d^+_S},
+```
+
+an average of $h$ numbers in $[0, 1]$. So a coin that comes up heads with probability
+$`(\#S - \#S^{\mathrm{lo}})/w_S`$ needs only one slot: pick $j$ uniformly from $1, \dots, h$, then flip a coin
+with probability $(d^-_S + \Delta_{j,S})/(d^-_S + d^+_S)$. One uniform integer $z \in [0, w_S)$ supplies both
+choices: $j = \lfloor z/(d^-_S + d^+_S) \rfloor + 1$, and the coin is heads if
+$z \bmod (d^-_S + d^+_S) \lt d^-_S + \Delta_{j,S}$ (the remainder is uniform and independent of $j$). This is a
+*slot lookup*. It needs $\Delta_j$, which is available when attempt $i$ is decided:
+
+* If $j \ge i$, then $\Delta_j = 0$.
+* If $j \lt i$ and slot $j$ is exceptional, its outcome is already decided, because exceptional slots are
+  decided in increasing order.
+* If $j \lt i$ and slot $j$ is typical, its reaction is $r$ with probability $l_r/L$, independently of
+  everything else (§3, fact 2). So it can be drawn when a lookup first lands on slot $j$ (the slot is then
+  *revealed*) and kept for later lookups. Which slots are revealed depends only on independent uniforms
+  and on the reactions of slots revealed before, so the typical slots that are never revealed still choose
+  their reactions independently with probabilities $l_r/L$, and one multinomial applies them all at the end.
+
+### Deciding an exceptional attempt
+
+As in §4, an exceptional attempt picks reaction $r$ with probability $(u_r - l_r)/D$, and then must execute
+$r$ with probability $(\rho_r(\vec{x}) - l_r)/(u_r - l_r)$. Write $\rho_r$ as $k_r/V^{o_r-1}$ times the product
+of its linear factors $f_1, \dots, f_{o_r}$ (§1), $f_\phi$ being a factor of species $S_\phi$. Call $r$ *easy*
+if $`\#S^0 \ge h\,d^-_S + m_{r,S} - 1`$ for every reactant $S$ of $r$. Then neither a factor of $r$ nor the
+lower corner of a reactant is clamped at 0 anywhere in the box, so each factor is affine there:
+$f_\phi = a_\phi + w_\phi\,p_\phi$, where $a_\phi \ge 0$ is its value at $\vec{x}^{\mathrm{lo}}$,
+$w_\phi = w_{S_\phi}$, and $`p_\phi = (\#S_\phi - \#S_\phi^{\mathrm{lo}})/w_{S_\phi} \in [0, 1]`$ is the
+probability of a slot lookup for $S_\phi$. The telescoping identity of §6, at $\vec{x}$ and at
+$\vec{x}^{\mathrm{hi}}$ (where every $p_\phi = 1$), gives
+
+```math
+\frac{\rho_r(\vec{x}) - l_r}{u_r - l_r} = \sum_\phi \frac{t_\phi}{\sum_{\phi'} t_{\phi'}}\; p_\phi \prod_{\phi' \gt \phi} \frac{a_{\phi'} + w_{\phi'}\,p_{\phi'}}{a_{\phi'} + w_{\phi'}},
+\qquad
+t_\phi = \Big(\prod_{\phi' \lt \phi} a_{\phi'}\Big)\, w_\phi \Big(\prod_{\phi' \gt \phi} (a_{\phi'} + w_{\phi'})\Big),
+```
+
+and each fraction in the product equals $\frac{a_{\phi'}}{a_{\phi'} + w_{\phi'}} + \frac{w_{\phi'}}{a_{\phi'} + w_{\phi'}}\,p_{\phi'}$.
+Hence:
+
+```
+DecideByLookups(r):                   # executes r with probability (ρ_r(x) - l_r)/(u_r - l_r)
+    pick a factor φ with probability t_φ / sum_φ' t_φ'
+    z = uniform integer in [0, w_φ)
+    if not Lookup(S_φ, z):  return                                # no reaction
+    for each factor φ' after φ:
+        z = uniform integer in [0, a_φ' + w_φ')
+        if z >= a_φ' and not Lookup(S_φ', z - a_φ'):  return       # no reaction
+    execute r
+
+Lookup(S, z):                         # heads with probability (#S - #S^lo)/w_S at attempt i
+    if z < b (d-_S + d+_S):           # z falls in the settled slots 1..b (see hard reactions)
+        return z < #S - #S^0 + b d-_S # #S: the current count, which is the count after slot b
+    j = floor(z / (d-_S + d+_S)) + 1
+    Δ = 0 if j >= i else the change of slot j (revealing slot j if it is typical and not yet revealed)
+    return (z mod (d-_S + d+_S)) < d-_S + Δ_S
+```
+
+Given the reactions of all slots, the lookups are independent (they use independent uniforms), so $r$ is
+executed with exactly the probability above, also when two lookups land in the same slot. At large counts
+$a_\phi \gg w_\phi$, so an exceptional attempt usually needs a single lookup. Lookups use only integer
+arithmetic; no propensity is evaluated.
+
+### Hard reactions
+
+A reaction that is not easy is *hard*: for some reactant $S$, $`\#S^0 \lt h\,d^-_S + m_{r,S} - 1`$, so a
+factor or the lower corner may be clamped at 0 inside the box, and the acceptance probability is not affine in
+the changes of the slots. (A reaction is also hard if its box corners would overflow 64 bits.) The hard
+reactions are found when the bounds are computed, usually with one comparison per species; when all
+reactant counts are large, there are none. An exceptional attempt that picks a hard reaction *settles* the
+slots before it (`Settle` above), which yields the configuration $\vec{x}$ before the attempt, and decides as
+in §4 with the exact $\rho_r(\vec{x})$; the multibatch then continues. Later lookups need only the total of
+the settled slots $1, \dots, b$,
+
+```math
+\sum_{j=1}^{b} (d^-_S + \Delta_{j,S}) = \#S^{(b)} - \#S^0 + b\,d^-_S \;\in\; [0,\, b(d^-_S + d^+_S)],
+```
+
+where $`\#S^{(b)}`$ is the count after slot $b$. A lookup whose $z$ is below $b(d^-_S + d^+_S)$ picks a
+settled slot uniformly, and given that, $z$ is uniform on $[0, b(d^-_S + d^+_S))$. So the coin of a uniformly
+chosen settled slot, which is heads with probability
+$`(\#S^{(b)} - \#S^0 + b\,d^-_S)/(b(d^-_S + d^+_S))`$, can be decided as
+$`z \lt \#S^{(b)} - \#S^0 + b\,d^-_S`$, which is what `Lookup` does. Settling costs a multinomial, about as much as a batch,
+so the controller aims for fewer exceptional attempts when hard reactions make up much of $D$ (below).
+
+### Why a multibatch is exact
+
+* **Labels and outcomes.** The slots' labels are independent coin flips with probabilities $L/U$ and
+  $\delta$, so the gaps between exceptional slots are independent $\mathrm{Geometric}(\delta)$ samples (computed
+  as in §6, with $\ln(1-\delta)$ evaluated once per multibatch). The typical slots' reactions are independent
+  with probabilities $l_r/L$, whenever they are drawn. Given everything before it, each exceptional slot
+  executes $r$ with probability $(\rho_r(\vec{x}) - l_r)/D$ in the configuration $\vec{x}$ where it happens.
+  This is the attempt-by-attempt procedure of §3, with the random choices sampled in a different order.
+* **Bounds.** Attempt $i \le H$ happens after $i - 1 \le h$ attempts, each of which executed at most one
+  reaction, so the bounds of §2 hold at every attempt of the multibatch. An exceptional attempt with no
+  reaction is not followed by a Gillespie step; the multibatch continues with the next attempt.
+* **Time.** Attempt times are independent of labels and outcomes (§3, fact 3), so the time $T$ of attempt
+  $H$ can be drawn first. If $t + T \gt t_{\mathrm{end}}$, the number of attempts before $t_{\mathrm{end}}$ is
+  $\mathrm{Binomial}(H-1, (t_{\mathrm{end}}-t)/T)$ as in §4, and only those slots are executed, exceptional
+  ones included. Otherwise the multibatch ends at the time of attempt $H$, a stopping time. $H$ is chosen
+  from the past only, as in §4.
+* **Order of application.** `Settle` applies the reactions in a different order from the one in which they
+  happened. The result is the same configuration, and no count becomes negative on the way. A reaction of a
+  typical slot has $l_r \gt 0$, so it removes at most $`e_S = \min(d^-_S, \#S^{\mathrm{lo}})`$ molecules of
+  each species $S$. After the exceptional slot $j$ is applied, the configuration is the one after attempt
+  $j$, which has at least $`\#S^0 - j\,d^-_S`$ molecules of $S$, plus the changes of the typical slots after
+  $j$ that this settling applies, which remove at most $(H - j)\,e_S$. If $`\#S^0 \ge h\,d^-_S`$, then
+  $`(H - j)\,e_S \le \#S^{\mathrm{lo}} + (h - j)\,d^-_S = \#S^0 - j\,d^-_S`$; otherwise $`\#S^{\mathrm{lo}} = 0`$
+  and $e_S = 0$. The same bound with $j = b$ covers the typical slots, which are applied first.
+
+### Batch length, Gillespie steps and speed
+
+* **Target.** A multibatch with $y = H\delta$ exceptional attempts costs about
+  $C_{\mathrm{b}} + y\,C_{\mathrm{e}}$, where $C_{\mathrm{b}}$ is the cost of the bounds, the Erlang variate and
+  the multinomial, and $C_{\mathrm{e}}$ that of an exceptional attempt decided by lookups. It executes about $H$
+  reactions, and $H$ grows like $\sqrt{y}$ because $\delta$ grows about linearly in $H$ (§5). So the cost per
+  reaction is proportional to $(C_{\mathrm{b}} + y\,C_{\mathrm{e}})/\sqrt{y}$, which is smallest at
+  $y = C_{\mathrm{b}}/C_{\mathrm{e}}$ and flat near it. On the benchmark CRNs at large counts, $C_{\mathrm{b}}$ is
+  about 100-510 ns and $C_{\mathrm{e}}$ about 70-80 ns, and $c = 4$, the default `target_exceptions` for
+  multibatches, was best or within 7% of best on each of them.
+* **Hard reactions.** An exceptional attempt for a hard reaction costs about $C_{\mathrm{b}}$. If hard reactions
+  make up the fraction $f$ of $D$, the cost per reaction is proportional to
+  $(C_{\mathrm{b}} + y\,((1-f)\,C_{\mathrm{e}} + f\,C_{\mathrm{b}}))/\sqrt{y}$, which is smallest at
+  $y = c/(1 + f(c-1))$ with $c = C_{\mathrm{b}}/C_{\mathrm{e}}$. The controller of §5 aims for this value
+  instead of $c$. It is $c$ when no reaction is hard, and 1 when all of $D$ comes from hard reactions, so that
+  every exceptional attempt costs about as much as a batch.
+* **Gillespie steps.** Multibatches take Gillespie steps where single batches would. With $y = H\delta$ for
+  the multibatch's $H$, the single batch that the controller would choose for $c = 1$ has length
+  $H_1 = H/\sqrt{y}$ and $y_1 = 1$ if $y \gt 1$ (otherwise $H_1 = H$ and $y_1 = y$), so it would execute about
+  $H_1 (1 - e^{-y_1})/y_1$ reactions. If this is below $\theta$, leapex takes a block of Gillespie steps,
+  with the hysteresis of §5. A multibatch costs less per reaction than a single batch, so this rule errs
+  toward Gillespie steps.
+* **Speed.** With $c = 1$ a single batch executes about $(1 - e^{-1})\,H_1 \approx 0.63\,H_1$ reactions on
+  average, while a multibatch with $c = 4$ runs all of its $H \approx 2H_1$ attempts, so it executes about
+  3.2 times as many reactions (measured: 3.1-3.2). On the five benchmark CRNs, multibatches make leapex
+  1.4-2.2 times as fast at large counts: about 2 times on Rössler, Oregonator and Brusselator, where
+  $C_{\mathrm{b}}/C_{\mathrm{e}}$ is largest, and 1.4 times on Dimerization, where it is smallest. At small
+  counts they make it 1.0-1.8 times as fast, least where both versions take mostly Gillespie steps.
+* **A fixed $H$ much larger than the controller's** (`batch_length`, for testing) makes $\delta$ close to 1:
+  most attempts are exceptional, and most of those execute no reaction. A batch then ends after a few
+  attempts, but a multibatch decides all of its exceptional attempts, about $H\delta$ of them, which can be far
+  more work than the reactions it executes. It remains exact.
 
 ## Notation and terms
 
@@ -708,7 +929,7 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $v_r$ | net change vector of $r$: what one occurrence of $r$ adds to $\vec{x}$ |
 | $\rho_r(\vec{x})$, $P(\vec{x})$ | propensity of $r$ (the rate at which $r$ occurs in configuration $\vec{x}$); total propensity $P(\vec{x}) = \sum_r \rho_r(\vec{x})$ |
 | linear factor | $`\max(\#S - j, 0)`$, the number of molecules available for the $j$-th reactant copy of $S$ |
-| $H$, $h$ | maximum batch length (the most real reactions a batch may contain); $h = H-1$, the most reactions that precede any attempt of the batch |
+| $H$, $h$ | maximum batch length (the most real reactions a batch may contain; the number of attempts of a multibatch); $h = H-1$, the most reactions that precede any attempt of the batch |
 | $d^-_S$, $d^+_S$ | the largest number of molecules of $S$ that one reaction can remove; that it can add |
 | $\vec{x}^0$, $`\#S^0`$ | configuration at the start of a batch; count of species $S$ in it |
 | box $[\vec{x}^{\mathrm{lo}}, \vec{x}^{\mathrm{hi}}]$ | contains every configuration reachable from $\vec{x}^0$ by at most $h$ reactions; its corners have counts $`\#S^{\mathrm{lo}}`$, $`\#S^{\mathrm{hi}}`$ |
@@ -717,8 +938,8 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $\delta$ | $D/U = 1 - L/U$, the probability that an attempt is exceptional (the coin of §3) |
 | attempt | an event of the Poisson process of rate $U$ (§3): an opportunity for a reaction |
 | typical attempt | an attempt (probability $L/U$) that executes a reaction, $r$ with probability $l_r/L$, whatever the configuration in the box |
-| exceptional attempt | an attempt (probability $\delta$) whose outcome depends on the current configuration; it ends the batch |
-| no reaction | what an exceptional attempt executes with probability $(U - P(\vec{x}))/D$; leapex follows it with one Gillespie step |
+| exceptional attempt | an attempt (probability $\delta$) whose outcome depends on the current configuration; it ends a batch, but not a multibatch |
+| no reaction | what an exceptional attempt executes with probability $(U - P(\vec{x}))/D$; in a batch, leapex follows it with one Gillespie step |
 | $G$ | number of typical attempts before the first exceptional one, $\mathrm{Geometric}(\delta)$ |
 | $k$ | number of attempts in a batch, $\min(G+1, H)$ |
 | $T$ | time from the start of a batch to its last attempt, $\mathrm{Erlang}(k, U)$ |
@@ -726,10 +947,15 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $t_{\mathrm{end}}$, $M$ | the time to stop at; the number of attempts before it when a batch straddles it (binomial) |
 | $K$ | number of real reactions in a batch |
 | $y$ | $H\delta$, the expected number of exceptional attempts among $H$ attempts |
-| $c$ | the target for $y$ (`target_exceptions`, default 1) |
+| $c$ | the target for $y$ (`target_exceptions`, default 1, or 4 for multibatches) |
 | $\kappa$, $Q$ | $\delta \approx \kappa (H-1)$; $Q$ is the scale of the counts that matter, and $\kappa = O(1/Q)$ |
 | $\theta$ | `direct_threshold` (default 5): below this many expected reactions per batch, leapex takes Gillespie steps |
 | $H_{\max}$ | $2^{40}$, the largest allowed $H$ |
+| multibatch | a batch of exactly $H$ attempts (fewer if it reaches $t_{\mathrm{end}}$) that decides its exceptional attempts by slot lookups (option `multibatch`, §11) |
+| slot, $\Delta_j$ | the position $j$ of an attempt in a multibatch; the change that attempt makes ($v_r$, or 0 for no reaction) |
+| $w_S$ | $`\#S^{\mathrm{hi}} - \#S^{\mathrm{lo}}`$, the width of the box for species $S$ |
+| slot lookup | a coin with probability $`(\#S - \#S^{\mathrm{lo}})/w_S`$, decided from one uniformly chosen slot (§11) |
+| easy, hard reaction | easy if $`\#S^0 \ge h\,d^-_S + m_{r,S} - 1`$ for every reactant $S$; an exceptional attempt for a hard reaction settles (applies) the slots before it (§11) |
 
 ## References
 
@@ -749,5 +975,9 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 * P. Berenbrink, D. Hammer, D. Kaaser, U. Meyer, M. Penschuck, H. Tran. Simulating population protocols in
   sub-constant time per interaction. *ESA 2020*, LIPIcs 173, 16:1–16:22.
   [arXiv:2005.03584](https://arxiv.org/abs/2005.03584)
+* D. Doty, E. Severson. ppsim: A software package for efficiently simulating and visualizing population
+  protocols. *CMSB 2021*, LNBI 12881, 245–253.
+  [doi:10.1007/978-3-030-85633-5_16](https://doi.org/10.1007/978-3-030-85633-5_16)
+  ([arXiv:2105.04702](https://arxiv.org/abs/2105.04702)) (ppsim)
 * J. Petrack, D. Doty. Exactly simulating stochastic chemical reaction networks in sub-constant time per
   reaction. *SODA 2027*, to appear. [arXiv:2508.04079](https://arxiv.org/abs/2508.04079) (batss)

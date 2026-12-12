@@ -6,6 +6,8 @@ use rand::{Rng, SeedableRng};
 use crate::crn::{Crn, ReactionSpec};
 use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capped, multinomial};
 
+mod multibatch;
+
 /// Tuning parameters of the batched algorithm. None of them affects correctness.
 #[derive(Clone, Debug)]
 pub struct Params {
@@ -24,6 +26,9 @@ pub struct Params {
     /// typical case when some relevant count is small). `0` disables direct-method steps, giving
     /// the batch algorithm alone. Ignored when `fixed_batch_length` is set.
     pub direct_threshold: f64,
+    /// Use multibatches (ALGORITHM.md §11): every batch runs all `N` attempts and
+    /// decides its exceptional attempts by slot lookups instead of stopping at the first one.
+    pub multibatch: bool,
 }
 
 impl Default for Params {
@@ -34,6 +39,7 @@ impl Default for Params {
             fixed_batch_length: None,
             small_multinomial_threshold: 16,
             direct_threshold: DEFAULT_DIRECT_THRESHOLD,
+            multibatch: false,
         }
     }
 }
@@ -52,6 +58,12 @@ const MAX_GROWTH: f64 = 2.0;
 /// Default for [`Params::direct_threshold`]: a batch costs about as much as this many Gillespie
 /// steps when it has few typical attempts (measured on the benchmark CRNs).
 pub const DEFAULT_DIRECT_THRESHOLD: f64 = 5.0;
+/// Default `target_exceptions` for multibatches. A multibatch with `c` exceptional attempts costs
+/// about `C_batch + c C_lookup` and executes about `sqrt(c)` times as many reactions as one with
+/// `c = 1`, so the cost per reaction is smallest near `c = C_batch / C_lookup`. That ratio is
+/// 1.4-6.7 on the benchmark CRNs (an exceptional attempt costs 70-80 ns, a batch 100-510 ns), and
+/// the cost is flat near the optimum: 4 was best or within 7% of best on each of them at large counts.
+pub const DEFAULT_MULTIBATCH_TARGET: f64 = 4.0;
 /// In direct-method mode, the number of Gillespie steps between re-evaluations of the bounds.
 const DIRECT_BLOCK: u64 = 32;
 /// Leave direct-method mode only when the expected reactions per batch exceed the threshold by
@@ -81,6 +93,14 @@ pub struct Stats {
     pub bound_recomputations: u64,
     /// Sum over batches of the batch length bound `N` (for the mean `N`).
     pub batch_length_sum: u64,
+    /// Multibatch: slot lookups (each one coin for one factor of an exceptional attempt).
+    pub lookups: u64,
+    /// Multibatch: lookups that landed in the settled prefix of the batch.
+    pub prefix_lookups: u64,
+    /// Multibatch: typical attempts whose reaction was drawn individually by a lookup.
+    pub revealed_labels: u64,
+    /// Multibatch: exceptional attempts for hard reactions, which settle the slots before them.
+    pub settlements: u64,
 }
 
 /// Outcome of a single batch or Gillespie step.
@@ -132,6 +152,7 @@ pub struct Simulator {
     suffix: Vec<f64>,
     bound_l: f64,
     bound_d: f64,
+    mb: multibatch::Scratch,
 }
 
 impl Simulator {
@@ -190,6 +211,7 @@ impl Simulator {
             suffix: vec![0.0; m],
             bound_l: 0.0,
             bound_d: 0.0,
+            mb: multibatch::Scratch::new(num_species, m),
         })
     }
 
@@ -336,11 +358,11 @@ impl Simulator {
             self.compute_bounds(fixed - 1);
             return fixed;
         }
-        let c = self.params.target_exceptions;
         let max_n = self.params.max_batch_length;
         let mut n = self.next_batch_length.clamp(1, max_n);
         loop {
             self.compute_bounds(n - 1);
+            let c = self.effective_target();
             let y = self.exceptions_per_batch(n);
             if y > RECOMPUTE_FACTOR * c && n > 1 {
                 let shrunk = ((n as f64) * (c / y).sqrt()).floor() as u64;
@@ -385,6 +407,23 @@ impl Simulator {
             self.crn.compute_bounds(&self.config, h, &mut self.lo, &mut self.hi, &mut self.lower, &mut self.diff);
         self.bound_l = l;
         self.bound_d = d;
+        if self.params.multibatch {
+            self.classify_hard(h);
+        }
+    }
+
+    /// The target `c` for `N * delta` with the bounds currently stored. For multibatches, each
+    /// exceptional attempt for a hard reaction costs a multinomial (about a batch), each other one
+    /// a lookup; with a fraction `f` of `D` from hard reactions the cost per reaction is smallest
+    /// near `c / (1 + f (c - 1))`, which runs from `c` (no hard reactions) to 1 (all hard).
+    #[inline]
+    fn effective_target(&self) -> f64 {
+        let c = self.params.target_exceptions;
+        if !(self.params.multibatch && self.mb.any_hard && c > 1.0 && self.bound_d > 0.0) {
+            return c;
+        }
+        let f = (self.mb.hard_d / self.bound_d).clamp(0.0, 1.0);
+        c / (1.0 + f * (c - 1.0))
     }
 
     /// Executes the reactions of `count` typical attempts: a `Multinomial(count, lower / L)`
@@ -420,11 +459,24 @@ impl Simulator {
             } else {
                 self.params.direct_threshold
             };
-            // After prepare_batch, y = N delta <= RECOMPUTE_FACTOR * c (or N = 1), and
-            // E[K] ~ N (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
-            // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a batch.
-            let clearly_long = (n as f64) * self.min_yield_per_length >= threshold;
-            if !clearly_long && self.expected_batch_reactions(n) < threshold {
+            let short = if self.params.multibatch {
+                // Multibatches take Gillespie steps where single batches would: a multibatch costs
+                // less per reaction than a single batch, so this errs toward Gillespie steps. With
+                // y = N delta and delta growing about linearly in N, the controller's single batch
+                // for c = 1 would have length N1 = N / sqrt(y) and E[K] ~ N1 (1 - e^{-y1}) / y1.
+                let y = self.exceptions_per_batch(n);
+                let (n1, y1) = if y > 1.0 { ((n as f64) / y.sqrt(), 1.0) } else { (n as f64, y) };
+                let k1 = if y1 > 0.0 { n1 * -(-y1).exp_m1() / y1 } else { n1 };
+                k1 < threshold
+            } else {
+                // After prepare_batch, y = N delta <= RECOMPUTE_FACTOR * c (or N = 1), and
+                // E[K] ~ N (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
+                // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a
+                // batch.
+                let clearly_long = (n as f64) * self.min_yield_per_length >= threshold;
+                !clearly_long && self.expected_batch_reactions(n) < threshold
+            };
+            if short {
                 self.direct_mode = true;
                 self.direct_steps_left = DIRECT_BLOCK - 1;
                 return self.direct_step(t_end);
@@ -432,7 +484,11 @@ impl Simulator {
         }
         self.direct_mode = false;
         self.direct_steps_left = 0;
-        self.run_batch(n, t_end)
+        if self.params.multibatch {
+            self.run_multibatch(n, t_end)
+        } else {
+            self.run_batch(n, t_end)
+        }
     }
 
     /// A Gillespie step taken in direct-method mode (counted in `stats.direct_steps` if it
@@ -670,6 +726,75 @@ mod tests {
         assert_eq!(sim.stats.reactions, 1000);
         // invalid null reactions are still rejected
         assert!(Simulator::new(2, &[(vec![5], vec![5], 1.0)], vec![1, 1], None, Params::default()).is_err());
+    }
+
+    /// Mean and variance of `sample()` over `trials` runs against `(mean, var)`.
+    fn check_moments(label: &str, trials: u32, mean: f64, var: f64, mut sample: impl FnMut() -> f64) {
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for _ in 0..trials {
+            let a = sample();
+            s1 += a;
+            s2 += a * a;
+        }
+        let m = s1 / trials as f64;
+        let v = s2 / trials as f64 - m * m;
+        assert!((m - mean).abs() < 5.0 * (var / trials as f64).sqrt(), "{label}: mean {m} vs {mean}");
+        assert!((v / var - 1.0).abs() < 0.06, "{label}: var {v} vs {var}");
+    }
+
+    /// Multibatches on A -> 0 and on A <-> B (both with binomial laws at time t), for fixed batch
+    /// lengths from 2 (many lookups into earlier slots) to beyond the counts (clipped boxes, so
+    /// every exceptional attempt settles), and adaptive lengths with several targets.
+    #[test]
+    fn multibatch_matches_closed_forms() {
+        let n = 400u64;
+        let t = 0.7f64;
+        let settings: Vec<(Option<u64>, f64, f64)> = vec![
+            // (fixed batch length, target_exceptions, direct_threshold)
+            (Some(2), 1.0, 0.0),
+            (Some(9), 1.0, 0.0),
+            (Some(60), 1.0, 0.0),
+            (Some(1000), 1.0, 0.0),
+            (None, 16.0, 0.0),
+            (None, 64.0, 0.0),
+            (None, DEFAULT_MULTIBATCH_TARGET, DEFAULT_DIRECT_THRESHOLD),
+        ];
+        for &(fixed, target, direct) in &settings {
+            let params = Params {
+                fixed_batch_length: fixed,
+                target_exceptions: target,
+                direct_threshold: direct,
+                multibatch: true,
+                ..Params::default()
+            };
+            // A -> 0
+            let p = (-t).exp();
+            let mut sim = decay(n, params.clone(), 31);
+            check_moments(&format!("decay {fixed:?} c={target}"), 20_000, n as f64 * p, n as f64 * p * (1.0 - p), || {
+                sim.reset(vec![n], 0.0).unwrap();
+                sim.run_steps(t, false, u64::MAX);
+                sim.config[0] as f64
+            });
+            // A <-> B with rates k1, k2 from A = n
+            let (k1, k2) = (2.0, 0.5);
+            let p = (k2 + k1 * (-(k1 + k2) * t).exp()) / (k1 + k2);
+            let specs = vec![(vec![0], vec![1], k1), (vec![1], vec![0], k2)];
+            let mut sim = Simulator::new(2, &specs, vec![n, 0], Some(37), params.clone()).unwrap();
+            check_moments(&format!("A<->B {fixed:?} c={target}"), 20_000, n as f64 * p, n as f64 * p * (1.0 - p), || {
+                sim.reset(vec![n, 0], 0.0).unwrap();
+                sim.run_steps(t, false, u64::MAX);
+                assert_eq!(sim.config[0] + sim.config[1], n);
+                sim.config[0] as f64
+            });
+            let st = &sim.stats;
+            assert_eq!(st.gillespie_steps, st.direct_steps, "multibatches take no Gillespie steps of their own");
+            if fixed == Some(9) {
+                // B starts at 0, so B -> A is hard until B >= 8: settlements, then lookups that
+                // land in the settled prefix
+                assert!(st.lookups > 0 && st.revealed_labels > 0, "{st:?}");
+                assert!(st.settlements > 0 && st.prefix_lookups > 0, "{st:?}");
+            }
+        }
     }
 
     /// A -> 0 from n: A(t) ~ Binomial(n, e^{-t}). Check the mean and variance of A(t) for

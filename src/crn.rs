@@ -54,6 +54,9 @@ pub struct Crn {
     pub max_decrease: Vec<u64>,
     /// `max_increase[s]` = largest net increase of species `s` caused by any single reaction.
     pub max_increase: Vec<u64>,
+    /// `max_multiplicity[s]` = largest multiplicity of species `s` among the reactants of any
+    /// reaction (0 if `s` is no reactant), so the factors of `s` have offsets `< max_multiplicity[s]`.
+    pub max_multiplicity: Vec<u64>,
 }
 
 /// Reaction description as received from Python: reactant species indices (with repetition),
@@ -61,7 +64,7 @@ pub struct Crn {
 pub type ReactionSpec = (Vec<usize>, Vec<usize>, f64);
 
 /// Factor arrays up to this order live on the stack in [`Crn::propensity_difference`].
-const STACK_ORDER: usize = 16;
+pub(crate) const STACK_ORDER: usize = 16;
 
 impl Crn {
     pub fn new(num_species: usize, specs: &[ReactionSpec]) -> Result<Crn, String> {
@@ -96,6 +99,7 @@ impl Crn {
         }
         let mut max_decrease = vec![0u64; num_species];
         let mut max_increase = vec![0u64; num_species];
+        let mut max_multiplicity = vec![0u64; num_species];
         for rxn in &reactions {
             for &(s, d) in &rxn.change {
                 if d < 0 {
@@ -104,8 +108,11 @@ impl Crn {
                     max_increase[s] = max_increase[s].max(d as u64);
                 }
             }
+            for f in &rxn.factors {
+                max_multiplicity[f.species] = max_multiplicity[f.species].max(f.offset + 1);
+            }
         }
-        Ok(Crn { num_species, reactions, max_decrease, max_increase })
+        Ok(Crn { num_species, reactions, max_decrease, max_increase, max_multiplicity })
     }
 
     pub fn num_reactions(&self) -> usize {
@@ -234,6 +241,17 @@ impl Crn {
         (total_l, total_d)
     }
 
+    /// Net change of species `s` when reaction `r` fires once.
+    #[inline]
+    pub fn change_of(&self, r: usize, s: usize) -> i64 {
+        for &(sp, d) in &self.reactions[r].change {
+            if sp == s {
+                return d;
+            }
+        }
+        0
+    }
+
     /// Applies reaction `r` `times` times to `x`. Panics (instead of wrapping) if a count would
     /// become negative or overflow, which would indicate a bug: the algorithm only ever applies
     /// reactions whose net effect keeps every count nonnegative.
@@ -307,6 +325,7 @@ mod tests {
         assert!(crn.reactions[5].change.is_empty());
         assert_eq!(crn.max_decrease, vec![2, 0, 0]);
         assert_eq!(crn.max_increase, vec![1, 1, 1]);
+        assert_eq!(crn.max_multiplicity, vec![3, 1, 1]);
     }
 
     #[test]

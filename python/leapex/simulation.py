@@ -123,10 +123,11 @@ class Simulation:
         seed: int | None = None,
         volume: float | None = None,
         time_units: str | None = None,
-        target_exceptions: float = 1.0,
+        target_exceptions: float | None = None,
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
+        multibatch: bool = False,
     ) -> None:
         """
         Initialize a Simulation.
@@ -150,7 +151,8 @@ class Simulation:
 
             target_exceptions: Tuning parameter of the batched algorithm (it never affects
                 correctness): the batch length ``N`` is chosen so that the expected number of
-                exceptional attempts among ``N`` attempts is about this value. Defaults to 1.
+                exceptional attempts among ``N`` attempts is about this value. Defaults to 1, or to
+                4 with ``multibatch``.
 
             max_batch_length: Optional upper limit on the batch length ``N`` (at most ``2**40``, the
                 default).
@@ -163,6 +165,10 @@ class Simulation:
                 a large share of the total propensity has a small count -- leapex simulates with
                 Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
                 disables this (batches only). Defaults to 5.
+
+            multibatch: Experimental (it never affects correctness): every batch runs all its ``N``
+                attempts and decides its exceptional attempts by slot lookups inside the batch,
+                instead of ending at the first one (ALGORITHM.md §11). Defaults to False.
 
         Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) or with rate constant 0
         cannot change the configuration, so they are not simulated (and not counted in
@@ -210,6 +216,7 @@ class Simulation:
             max_batch_length=max_batch_length,
             batch_length=batch_length,
             direct_threshold=direct_threshold,
+            multibatch=multibatch,
         )
         self.initialize_simulator(init_array)
 

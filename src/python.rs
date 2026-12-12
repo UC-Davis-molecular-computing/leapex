@@ -8,7 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crn::ReactionSpec;
-use crate::simulator::{Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD};
+use crate::simulator::{Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD, DEFAULT_MULTIBATCH_TARGET};
 
 /// Batches/steps run between checks for Ctrl-C and the wall-clock limit.
 const CHUNK_STEPS: u64 = 4096;
@@ -52,23 +52,31 @@ impl LeapexSimulator {
         init_config,
         reactions,
         seed=None,
-        target_exceptions=1.0,
+        target_exceptions=None,
         max_batch_length=None,
         batch_length=None,
         direct_threshold=DEFAULT_DIRECT_THRESHOLD,
+        multibatch=false,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         init_config: Vec<u64>,
         reactions: Vec<ReactionSpec>,
         seed: Option<u64>,
-        target_exceptions: f64,
+        target_exceptions: Option<f64>,
         max_batch_length: Option<u64>,
         batch_length: Option<u64>,
         direct_threshold: f64,
+        multibatch: bool,
     ) -> PyResult<Self> {
-        let mut params =
-            Params { target_exceptions, fixed_batch_length: batch_length, direct_threshold, ..Params::default() };
+        let default_target = if multibatch { DEFAULT_MULTIBATCH_TARGET } else { 1.0 };
+        let mut params = Params {
+            target_exceptions: target_exceptions.unwrap_or(default_target),
+            fixed_batch_length: batch_length,
+            direct_threshold,
+            multibatch,
+            ..Params::default()
+        };
         if let Some(max_n) = max_batch_length {
             params.max_batch_length = max_n;
         }
@@ -267,6 +275,19 @@ impl LeapexSimulator {
         self.inner.set_params(params).map_err(value_error)
     }
 
+    /// Whether batches are multibatches (all ``N`` attempts, exceptional ones decided by lookups).
+    #[getter]
+    fn multibatch(&self) -> bool {
+        self.inner.params.multibatch
+    }
+
+    #[setter]
+    fn set_multibatch(&mut self, value: bool) -> PyResult<()> {
+        let mut params = self.inner.params.clone();
+        params.multibatch = value;
+        self.inner.set_params(params).map_err(value_error)
+    }
+
     /// The batch length the adaptive controller will try next.
     #[getter]
     fn next_batch_length(&self) -> u64 {
@@ -310,6 +331,10 @@ impl LeapexSimulator {
         d.insert("direct_steps", s.direct_steps);
         d.insert("bound_recomputations", s.bound_recomputations);
         d.insert("batch_length_sum", s.batch_length_sum);
+        d.insert("lookups", s.lookups);
+        d.insert("prefix_lookups", s.prefix_lookups);
+        d.insert("revealed_labels", s.revealed_labels);
+        d.insert("settlements", s.settlements);
         d
     }
 
