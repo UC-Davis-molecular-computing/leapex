@@ -363,7 +363,7 @@ lists the differences).
 
 ## Examples and benchmarks
 
-* [`examples/crn_examples.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/crn_examples.ipynb): the five benchmark CRNs of the batss
+* [`examples/examples.ipynb`](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/examples/examples.ipynb): the five benchmark CRNs of the batss
   paper (Lotka-Volterra, dimerization, Rössler-Willamowski, Oregonator, Brusselator), how the batch size
   grows with $n$, a check of the simulated distribution against the exact one, and three CRNs that mix large and
   small counts.
