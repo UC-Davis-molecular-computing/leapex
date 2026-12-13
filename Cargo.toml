@@ -20,6 +20,8 @@ crate-type = ["cdylib", "rlib"]
 # needing a Python interpreter to link against.
 default = ["python"]
 python = ["dep:pyo3"]
+# Cycle counters per section of the leapex step (src/profile.rs); for profiling builds only.
+profile = []
 
 [dependencies]
 pyo3 = { version = "0.28", features = ["abi3-py311"], optional = true }

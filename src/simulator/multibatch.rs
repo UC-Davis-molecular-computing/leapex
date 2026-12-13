@@ -62,6 +62,7 @@ use rand::Rng;
 use rand_distr::Exp1;
 
 use super::{Simulator, Stats, Step};
+use crate::profile::{self, Sec};
 use crate::crn::{Crn, STACK_ORDER};
 use crate::sampling::{binomial, categorical, erlang};
 
@@ -124,6 +125,7 @@ impl Simulator {
     /// Marks the hard reactions for the bounds just computed with radius `h` (multibatch mode).
     /// Cost `O(num_species)` when no reactant count is near its box edge, which is the usual case.
     pub(super) fn classify_hard(&mut self, h: u64) {
+        let _s = profile::scope(Sec::ClassifyHard);
         let crn = &self.crn;
         let x = &self.config;
         let any = (0..crn.num_species).any(|s| {
@@ -158,6 +160,7 @@ impl Simulator {
         let u = l + d;
 
         // Time of attempt n, and the attempts before t_end if it is not before t_end.
+        let _e = profile::scope(Sec::Erlang);
         let batch_time = erlang(&mut self.rng, n, u);
         let new_time = self.time + batch_time;
         let reaches_end = !(new_time < t_end);
@@ -167,11 +170,13 @@ impl Simulator {
         } else {
             n
         };
+        drop(_e);
 
         self.mb.x0.copy_from_slice(&self.config);
         self.mb.known.clear();
         self.mb.base = 0;
         if d > 0.0 {
+            let _s = profile::scope(Sec::SlotGaps);
             // Exceptional slots: each slot is exceptional with probability p = D / U, so the gaps
             // of typical slots are Geometric(p), sampled by inversion as in `geometric_capped` with
             // -ln(1 - p) computed once per batch.
@@ -203,11 +208,15 @@ impl Simulator {
     /// The exceptional attempt in slot `i` (all earlier exceptional slots are decided).
     fn exceptional_attempt(&mut self, i: u64, h: u64) {
         self.stats.exceptional_attempts += 1;
-        let r = categorical(&mut self.rng, &self.diff, self.bound_d);
+        let r = {
+            let _s = profile::scope(Sec::Exceptional);
+            categorical(&mut self.rng, &self.diff, self.bound_d)
+        };
         if self.mb.any_hard && self.mb.hard[r] {
             // Settle the slots before i, then decide exactly in the configuration before slot i.
             self.settle(i - 1);
             self.stats.settlements += 1;
+            let _s = profile::scope(Sec::HardDecision);
             let above_lower = self.crn.propensity_difference(r, &self.config, &self.lo);
             let v: f64 = self.rng.random();
             if v * self.diff[r] < above_lower {
@@ -235,6 +244,7 @@ impl Simulator {
     /// returns true with probability `(a_r(x) - l_r) / (u_r - l_r)` for the configuration `x`
     /// before slot `i`.
     fn accept_by_lookups(&mut self, r: usize, i: u64, h: u64) -> bool {
+        let _s = profile::scope(Sec::Lookups);
         let Simulator { crn, rng, lo, hi, lower, bound_l, config, mb, stats, .. } = self;
         let factors = &crn.reactions[r].factors;
         let order = factors.len();
@@ -307,6 +317,7 @@ impl Simulator {
             .and_then(|slots| slots.checked_sub(self.mb.known.len() as u64))
             .expect("a multibatch has more known slots than unsettled slots; this is a bug in leapex");
         self.apply_typical(unrevealed);
+        let _s = profile::scope(Sec::SettleApply);
         let Simulator { crn, config, mb, .. } = self;
         for k in mb.known.iter().filter(|k| !k.exceptional) {
             crn.apply(k.reaction as usize, config, 1);
@@ -365,6 +376,7 @@ impl Lookup<'_> {
             Err(idx) => {
                 // Not exceptional (exceptional slots before the current attempt are all known),
                 // so typical: its reaction is l / L, independent of everything decided so far.
+                let _s = profile::scope(Sec::Reveal);
                 let r = categorical(self.rng, self.lower, self.bound_l) as u32;
                 self.known.insert(idx, KnownSlot { slot, reaction: r, exceptional: false });
                 self.stats.revealed_labels += 1;

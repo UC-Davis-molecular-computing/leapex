@@ -4,6 +4,7 @@ use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
 
 use crate::crn::{Crn, ReactionSpec};
+use crate::profile::{self, Sec};
 use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capped, multinomial};
 
 mod multibatch;
@@ -333,7 +334,11 @@ impl Simulator {
                 return RunStatus::StepLimit;
             }
             steps += 1;
-            match self.leapex_step(t_end) {
+            let step = {
+                let _s = profile::scope(Sec::Step);
+                self.leapex_step(t_end)
+            };
+            match step {
                 Step::Progress => {}
                 Step::ReachedEnd => return RunStatus::Reached,
                 Step::Silent => {
@@ -354,6 +359,7 @@ impl Simulator {
     /// The choice depends only on the current configuration and on earlier batches, never on
     /// randomness drawn for the coming batch, so it cannot bias the simulation.
     fn prepare_batch(&mut self) -> u64 {
+        let _s = profile::scope(Sec::Controller);
         if let Some(fixed) = self.params.fixed_batch_length {
             self.compute_bounds(fixed - 1);
             return fixed;
@@ -403,8 +409,10 @@ impl Simulator {
 
     #[inline]
     fn compute_bounds(&mut self, h: u64) {
-        let (l, d) =
-            self.crn.compute_bounds(&self.config, h, &mut self.lo, &mut self.hi, &mut self.lower, &mut self.diff);
+        let (l, d) = {
+            let _s = profile::scope(Sec::Bounds);
+            self.crn.compute_bounds(&self.config, h, &mut self.lo, &mut self.hi, &mut self.lower, &mut self.diff)
+        };
         self.bound_l = l;
         self.bound_d = d;
         if self.params.multibatch {
@@ -433,6 +441,7 @@ impl Simulator {
         if count == 0 {
             return;
         }
+        let _s = profile::scope(Sec::Multinomial);
         self.stats.reactions += count;
         self.stats.typical_reactions += count;
         let Simulator { crn, config, rng, lower, suffix, bound_l, params, .. } = self;
@@ -495,6 +504,7 @@ impl Simulator {
     /// executes a reaction).
     #[inline]
     fn direct_step(&mut self, t_end: f64) -> Step {
+        let _s = profile::scope(Sec::DirectGillespie);
         let step = self.gillespie_step(t_end);
         if step == Step::Progress {
             self.stats.direct_steps += 1;
@@ -516,6 +526,7 @@ impl Simulator {
 
         // Number k of attempts in this batch, and whether the last one is exceptional.
         let (k, exceptional) = if d > 0.0 {
+            let _s = profile::scope(Sec::Geometric);
             let (g, at_least_n) = geometric_capped(&mut self.rng, d / u, n);
             if at_least_n { (n, false) } else { (g + 1, true) }
         } else {
@@ -523,13 +534,19 @@ impl Simulator {
         };
 
         // Time of attempt k, and the exact stop if it falls after t_end.
-        let attempt_time = erlang(&mut self.rng, k, u);
+        let attempt_time = {
+            let _s = profile::scope(Sec::Erlang);
+            erlang(&mut self.rng, k, u)
+        };
         let new_time = self.time + attempt_time;
         if !(new_time < t_end) {
             // Conditioned on attempt k at attempt_time, the earlier k-1 attempts are uniform on
             // [0, attempt_time]; those before t_end are all typical attempts.
             let fraction = ((t_end - self.time) / attempt_time).clamp(0.0, 1.0);
-            let before = binomial(&mut self.rng, k - 1, fraction);
+            let before = {
+                let _s = profile::scope(Sec::Erlang);
+                binomial(&mut self.rng, k - 1, fraction)
+            };
             self.apply_typical(before);
             self.time = t_end;
             return Step::ReachedEnd;
@@ -544,6 +561,7 @@ impl Simulator {
 
         // The exceptional attempt, in the configuration reached by the typical attempts' reactions.
         self.stats.exceptional_attempts += 1;
+        let _s = profile::scope(Sec::Exceptional);
         let r = categorical(&mut self.rng, &self.diff, d);
         let above_lower = self.crn.propensity_difference(r, &self.config, &self.lo);
         let v: f64 = self.rng.random();
@@ -557,6 +575,8 @@ impl Simulator {
         // No reaction: nothing happens at this attempt. By memorylessness the next real reaction
         // from here is one ordinary Gillespie step.
         self.stats.no_reaction_attempts += 1;
+        drop(_s);
+        let _s = profile::scope(Sec::NoReactionGillespie);
         self.gillespie_step(t_end)
     }
 

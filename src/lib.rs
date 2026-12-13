@@ -16,6 +16,7 @@
 
 pub mod binomial;
 pub mod crn;
+pub mod profile;
 pub mod sampling;
 pub mod simulator;
 

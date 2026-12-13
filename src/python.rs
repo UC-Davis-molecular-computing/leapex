@@ -338,6 +338,22 @@ impl LeapexSimulator {
         d
     }
 
+    /// Profiling builds only (`--features profile`): per section of the leapex step, (name, ns
+    /// corrected for the profiler's cost, raw ns, entries); the counter frequency; and the
+    /// profiler's own cost per scope in ns (charged to the section, to its parent). Counters are
+    /// per thread, shared by all simulators, and cleared by `profile_reset`.
+    #[cfg(feature = "profile")]
+    #[staticmethod]
+    fn profile_report() -> (Vec<(&'static str, f64, f64, u64)>, f64, (f64, f64)) {
+        crate::profile::report()
+    }
+
+    #[cfg(feature = "profile")]
+    #[staticmethod]
+    fn profile_reset() {
+        crate::profile::reset()
+    }
+
     fn reset_stats(&mut self) {
         self.inner.stats = Default::default();
     }
