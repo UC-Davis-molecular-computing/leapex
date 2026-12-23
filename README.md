@@ -39,10 +39,17 @@ sim.history.plot()
 
 leapex is compared with two other exact simulators, both with Rust cores and Python interfaces:
 
+* **[rebop](https://github.com/Armavica/rebop)**, a fast Rust implementation of Gillespie's direct
+  method, which simulates one reaction at a time: each step draws an exponential waiting time and picks
+  the next reaction with probability proportional to its propensity. It is the standard exact method, and
+  the baseline that a batching simulator has to beat. It is timed at its simulation core.
 * **[batss](https://github.com/UC-Davis-molecular-computing/batss)**
   ([Petrack & Doty, SODA 2027](https://arxiv.org/abs/2508.04079)), and the
-  package whose Python interface leapex copies. Like leapex it simulates batches of about $\sqrt{n}$
-  reactions at a time, but by a different route. It adapts the batching algorithm for population protocols
+  package whose Python interface leapex copies. (This comparison is primarily for the author's sake, since
+  `batss` was the fastest CRN simulation algorithm I was previously aware of, and because I was an author
+  on that paper as well, but if you are unfamiliar with batss, the comparison with rebop is likely 
+  more relevant.) Like `leapex`, `batss` simulates batches of about $\sqrt{n}$
+  reactions at a time, but by a different route. It adapts the "batching" algorithm for population protocols
   ([Berenbrink et al. 2020](https://arxiv.org/abs/2005.03584)), which picks reactions by drawing reactant
   *molecules* uniformly at random, and a batch is a *collision-free run*: a sequence of reactions in which
   no molecule takes part twice. For that to work on a general CRN, batss first transforms it, adding
@@ -51,10 +58,6 @@ leapex is compared with two other exact simulators, both with Rust cores and Pyt
   passive, as on the Oregonator and the order-3 Brusselator below, batss is no faster than Gillespie's
   algorithm. [ALGORITHM.md §8](https://github.com/UC-Davis-molecular-computing/leapex/blob/main/ALGORITHM.md#batss)
   compares the two algorithms in detail.
-* **[rebop](https://github.com/Armavica/rebop)**, a fast Rust implementation of Gillespie's direct
-  method, which simulates one reaction at a time: each step draws an exponential waiting time and picks
-  the next reaction with probability proportional to its propensity. It is the standard exact method, and
-  the baseline that a batching simulator has to beat. It is timed at its simulation core.
 
 Run time to simulate the five benchmark CRNs of the batss paper (same reactions, rate constants,
 initial conditions, end times and rate conventions as batss's own benchmark) from $n = 10^2$ to
