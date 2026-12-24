@@ -12,7 +12,9 @@ branch of the batch algorithm:
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
   exceptional attempt, which mostly executes no reaction and is followed by a Gillespie step),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
-* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch).
+* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch),
+* batches sampled by time (``batch_by="time"``), with adaptive and fixed batch lengths, and with a
+  ``time_cap_margin`` of 0 or less so that many batches overflow (reach ``N`` typical attempts).
 
 All batches that straddle the observation time exercise the exact stopping rule. Each setting also
 asserts the work counters it is meant to exercise, so coverage cannot silently disappear. (At the small
@@ -54,6 +56,13 @@ SETTINGS: list[tuple[str, dict[str, Any]]] = [
     ("N=10000", {"batch_length": 10_000}),
     ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
     ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
+    ("time", {"batch_by": "time"}),
+    ("time, batches only", {"batch_by": "time", "direct_threshold": 0}),
+    ("time, N=3, z=0", {"batch_by": "time", "batch_length": 3, "time_cap_margin": 0}),
+    ("time, N=2, z=-1", {"batch_by": "time", "batch_length": 2, "time_cap_margin": -1}),
+    ("time, N=9", {"batch_by": "time", "batch_length": 9}),
+    ("time, N=10000", {"batch_by": "time", "batch_length": 10_000}),
+    ("time, target=8, z=0", {"batch_by": "time", "target_exceptions": 8.0, "time_cap_margin": 0, "direct_threshold": 0}),
 ]
 
 # Work counters each setting must have exercised (checked after sampling).
@@ -62,7 +71,14 @@ EXPECTED_COUNTERS: dict[str, Callable[[dict[str, int]], bool]] = {
     "N=2": lambda st: st["batches"] > 0 and st["exceptional_attempts"] > 0 and st["direct_steps"] == 0,
     "N=9": lambda st: st["batches"] > 0 and st["no_reaction_attempts"] > 0 and st["direct_steps"] == 0,
     "N=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
-    "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "target=8": lambda st: st["batches"] > 0 and st["direct_steps"] == 0 and st["overflows"] == 0,
+    "time, batches only": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    # overflows in at least 10% of the batches, and exceptional attempts too
+    "time, N=3, z=0": lambda st: st["overflows"] > 0.1 * st["batches"] and st["exceptional_attempts"] > 0,
+    "time, N=2, z=-1": lambda st: st["overflows"] > 0.1 * st["batches"] and st["exceptional_attempts"] > 0,
+    "time, N=9": lambda st: st["batches"] > 0 and st["no_reaction_attempts"] > 0 and st["direct_steps"] == 0,
+    "time, N=10000": lambda st: st["batches"] > 0 and st["direct_steps"] == 0,
+    "time, target=8, z=0": lambda st: st["overflows"] > 0 and st["exceptional_attempts"] > 0,
 }
 
 
@@ -146,7 +162,7 @@ class TestClosedForms(ExactnessTestCase):
             """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [a >> None], **kw)
 
-        settings = [("default", {}), ("batches only", {"direct_threshold": 0})]
+        settings = [("default", {}), ("batches only", {"direct_threshold": 0}), ("time", {"batch_by": "time"})]
         stats = self.check(
             "decay into direct mode", make, t, binomial_pmf(n, math.exp(-t)), lambda r: int(r[0]),
             samples=samples, settings=settings,
@@ -185,6 +201,8 @@ class TestClosedForms(ExactnessTestCase):
             ("default", {}),
             ("N=200", {"batch_length": 200}),
             ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
+            ("time", {"batch_by": "time"}),
+            ("time, N=200, z=0", {"batch_by": "time", "batch_length": 200, "time_cap_margin": 0}),
         ]
         self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
 
@@ -278,6 +296,8 @@ class TestExactStoppingTimes(unittest.TestCase):
             ("batches only", {"direct_threshold": 0}),
             ("N=30", {"batch_length": 30}),
             ("target=8", {"target_exceptions": 8, "direct_threshold": 0}),
+            ("time, batches only", {"batch_by": "time", "direct_threshold": 0}),
+            ("time, N=30, z=0", {"batch_by": "time", "batch_length": 30, "time_cap_margin": 0}),
         ]:
             with self.subTest(setting=label):
                 sim = Simulation({m: 100}, rxns, seed=7, **kwargs)

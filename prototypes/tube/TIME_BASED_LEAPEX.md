@@ -1,6 +1,12 @@
-# To do: an option for leapex to end batches at a simulated time
+# An option for leapex to end batches at a simulated time
 
-Notes for a separate session. Nothing here is implemented in the Rust code yet.
+**Status:** implemented as `Simulation(..., batch_by="time", time_cap_margin=3.0)`, where
+`time_cap_margin` is $z$ below; the default is still `batch_by="reactions"`. `compare_batch_by.py` compares
+the two. The rest of this file is the original plan, which the code follows except on overflow: instead
+of removing K - H attempts one at a time, it samples the H remaining reactions afresh from
+Multinomial(H, l/L). Given K, each attempt's reaction is independently r with probability l_r/L, so the
+law is the same, and the cost does not depend on K - H. The sampler timings and the profile under "What to
+measure" have not been done.
 
 ## The question
 

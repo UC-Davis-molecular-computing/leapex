@@ -8,13 +8,22 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crn::ReactionSpec;
-use crate::simulator::{Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD};
+use crate::simulator::{BatchBy, Params, RunStatus, Simulator, DEFAULT_DIRECT_THRESHOLD, DEFAULT_TIME_CAP_MARGIN};
 
 /// Batches/steps run between checks for Ctrl-C and the wall-clock limit.
 const CHUNK_STEPS: u64 = 4096;
 
 fn value_error(msg: String) -> PyErr {
     PyValueError::new_err(msg)
+}
+
+/// The way of sampling batches named by the Python argument `batch_by`.
+fn parse_batch_by(name: &str) -> PyResult<BatchBy> {
+    match name {
+        "reactions" => Ok(BatchBy::Reactions),
+        "time" => Ok(BatchBy::Time),
+        _ => Err(value_error(format!("batch_by must be \"reactions\" or \"time\", got {name:?}"))),
+    }
 }
 
 /// The instant `seconds` from now, or `None` (no limit) for `None`, infinity, or a duration too
@@ -56,6 +65,8 @@ impl LeapexSimulator {
         max_batch_length=None,
         batch_length=None,
         direct_threshold=DEFAULT_DIRECT_THRESHOLD,
+        batch_by="reactions",
+        time_cap_margin=DEFAULT_TIME_CAP_MARGIN,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -66,9 +77,17 @@ impl LeapexSimulator {
         max_batch_length: Option<u64>,
         batch_length: Option<u64>,
         direct_threshold: f64,
+        batch_by: &str,
+        time_cap_margin: f64,
     ) -> PyResult<Self> {
-        let mut params =
-            Params { target_exceptions, fixed_batch_length: batch_length, direct_threshold, ..Params::default() };
+        let mut params = Params {
+            target_exceptions,
+            fixed_batch_length: batch_length,
+            direct_threshold,
+            batch_by: parse_batch_by(batch_by)?,
+            time_cap_margin,
+            ..Params::default()
+        };
         if let Some(max_n) = max_batch_length {
             params.max_batch_length = max_n;
         }
@@ -267,6 +286,36 @@ impl LeapexSimulator {
         self.inner.set_params(params).map_err(value_error)
     }
 
+    /// How batches are sampled: ``"reactions"`` or ``"time"``.
+    #[getter]
+    fn batch_by(&self) -> &'static str {
+        match self.inner.params.batch_by {
+            BatchBy::Reactions => "reactions",
+            BatchBy::Time => "time",
+        }
+    }
+
+    #[setter]
+    fn set_batch_by(&mut self, value: &str) -> PyResult<()> {
+        let mut params = self.inner.params.clone();
+        params.batch_by = parse_batch_by(value)?;
+        self.inner.set_params(params).map_err(value_error)
+    }
+
+    /// With ``batch_by="time"``, the margin ``z`` (in standard deviations) that keeps the number of
+    /// typical attempts of a batch below ``N``.
+    #[getter]
+    fn time_cap_margin(&self) -> f64 {
+        self.inner.params.time_cap_margin
+    }
+
+    #[setter]
+    fn set_time_cap_margin(&mut self, value: f64) -> PyResult<()> {
+        let mut params = self.inner.params.clone();
+        params.time_cap_margin = value;
+        self.inner.set_params(params).map_err(value_error)
+    }
+
     /// The batch length the adaptive controller will try next.
     #[getter]
     fn next_batch_length(&self) -> u64 {
@@ -310,6 +359,7 @@ impl LeapexSimulator {
         d.insert("direct_steps", s.direct_steps);
         d.insert("bound_recomputations", s.bound_recomputations);
         d.insert("batch_length_sum", s.batch_length_sum);
+        d.insert("overflows", s.overflows);
         d
     }
 

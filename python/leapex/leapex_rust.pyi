@@ -1,5 +1,7 @@
 """Type stubs for the Rust extension module ``leapex.leapex_rust``."""
 
+from typing import Literal
+
 class LeapexSimulator:
     """
     Exact stochastic simulator for a chemical reaction network (the Rust core of :class:`leapex.Simulation`).
@@ -23,6 +25,8 @@ class LeapexSimulator:
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
+        batch_by: Literal["reactions", "time"] = "reactions",
+        time_cap_margin: float = 3.0,
     ) -> None: ...
     def run(self, t_max: float, max_wallclock_time: float | None = None, stop_when_silent: bool = False) -> None:
         """
@@ -76,6 +80,10 @@ class LeapexSimulator:
     """Maximum number of typical attempts whose reactions are drawn individually rather than by sequential binomials."""
     direct_threshold: float
     """Below this expected number of reactions per batch, Gillespie steps are used instead of batches (0: batches only)."""
+    batch_by: Literal["reactions", "time"]
+    """Whether each batch is sampled by number of reactions or by time."""
+    time_cap_margin: float
+    """With ``batch_by="time"``, the margin (in standard deviations) keeping a batch's typical attempts below ``N``."""
     @property
     def in_direct_mode(self) -> bool:
         """True while Gillespie steps are used because batches would be short."""

@@ -123,6 +123,44 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
         "        Step::Progress",
         "after an attempt with no reaction, the next reaction happens immediately (its waiting time is dropped)",
     ),
+    # batches sampled by time (batch_by="time")
+    (
+        "timed_overflow_ends_at_duration",
+        "src/simulator.rs",
+        "let fraction = beta(&mut self.rng, n, total - n + 1);",
+        "let fraction = beta(&mut self.rng, n, total - n + 1).max(1.0);",
+        "a batch that overflows ends at the full sampled duration instead of at the time of attempt N",
+    ),
+    (
+        "timed_overflow_misses_exactly_n",
+        "src/simulator.rs",
+        "if total >= n {",
+        "if total > n {",
+        "exactly N typical attempts are not treated as an overflow (bounds invalid after attempt N)",
+    ),
+    (
+        "timed_overflow_keeps_exceptional_attempt",
+        "src/simulator.rs",
+        "            self.time = (self.time + duration * fraction).min(t_end);\n",
+        "            self.time = (self.time + duration * fraction).min(t_end);\n"
+        "            if exception_time < cap { return self.exceptional_attempt(t_end); }\n",
+        "the exceptional attempt is applied even though the batch overflowed before it",
+    ),
+    (
+        "timed_overflow_jumps_to_end",
+        "src/simulator.rs",
+        "            self.time = (self.time + duration * fraction).min(t_end);\n",
+        "            self.time = (self.time + duration * fraction).min(t_end);\n"
+        "            if remaining <= duration { self.time = t_end; }\n",
+        "a batch that would have reached t_end jumps there even though it overflowed before",
+    ),
+    (
+        "timed_attempts_ignore_exception",
+        "src/simulator.rs",
+        "poisson(&mut self.rng, l * duration)",
+        "poisson(&mut self.rng, l * cap)",
+        "typical attempts are counted up to the time cap even if an exceptional attempt comes first",
+    ),
 ]
 
 

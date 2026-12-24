@@ -2,12 +2,12 @@
 //!
 //! All samplers are exact (up to the usual f64 rounding of their parameters):
 //! the geometric distribution by inversion, gamma by Marsaglia–Tsang and exponential by the
-//! ziggurat (both from `rand_distr`), and binomials by BINV/BTPE ([`crate::binomial`], a copy of
+//! ziggurat, Poisson by Ahrens–Dieter (all from `rand_distr`), and binomials by BINV/BTPE ([`crate::binomial`], a copy of
 //! `rand_distr`'s sampler fixed to stay accurate for huge `n`). Multinomials are sampled by
 //! sequential conditional binomials.
 
 use rand::Rng;
-use rand_distr::{Distribution, Exp1, Gamma};
+use rand_distr::{Distribution, Exp1, Gamma, Poisson};
 
 /// `min(G, cap)` where `G ~ Geometric(p)` counts failures before the first success
 /// (`Pr[G >= j] = (1-p)^j`), together with whether `G >= cap`.
@@ -52,6 +52,29 @@ pub fn erlang<R: Rng + ?Sized>(rng: &mut R, k: u64, rate: f64) -> f64 {
     }
     let g = Gamma::new(k as f64, 1.0).expect("valid gamma parameters");
     g.sample(rng) / rate
+}
+
+/// `Poisson(mean)` variate; 0 if `mean` is not positive. `mean` must be finite.
+///
+/// Unlike `rand_distr`'s binomial sampler, its Poisson sampler has no error growing with the mean: it
+/// evaluates the log-density as `k v^2 (-1/2 + v/3 - ...)` with `v = (mean - k) / k`, which involves no
+/// cancellation. The tests below check it up to a mean of `2^40`.
+#[inline]
+pub fn poisson<R: Rng + ?Sized>(rng: &mut R, mean: f64) -> u64 {
+    if !(mean > 0.0) {
+        return 0;
+    }
+    let k: f64 = Poisson::new(mean).expect("valid Poisson mean").sample(rng);
+    k as u64
+}
+
+/// `Beta(a, b)` variate for positive integers `a`, `b`: the `a`-th smallest of `a + b - 1` independent
+/// uniform variates on `[0, 1]`. Sampled as `X / (X + Y)` with `X ~ Gamma(a)`, `Y ~ Gamma(b)`.
+#[inline]
+pub fn beta<R: Rng + ?Sized>(rng: &mut R, a: u64, b: u64) -> f64 {
+    let x = erlang(rng, a, 1.0);
+    let y = erlang(rng, b, 1.0);
+    x / (x + y)
 }
 
 /// `Binomial(n, p)` variate; `p` is clamped to `[0, 1]`.
@@ -206,6 +229,92 @@ mod tests {
             let ev = k as f64 / (rate * rate);
             assert!((mean - em).abs() < 5.0 * (ev / n as f64).sqrt(), "k={k}: mean {mean} vs {em}");
             assert!((var / ev - 1.0).abs() < 0.05, "k={k}: var {var} vs {ev}");
+        }
+    }
+
+    /// Chi-square test against the exact pmf, computed outward from the mode by its recurrence. Covers
+    /// `rand_distr`'s two methods (it switches at mean 12).
+    #[test]
+    fn poisson_matches_exact_pmf() {
+        let mut rng = SmallRng::seed_from_u64(31);
+        for &mean in &[0.05f64, 1.0, 5.0, 11.9, 12.0, 15.0, 40.0, 300.0, 1e4, 1e6] {
+            let mode = mean.floor() as usize;
+            let radius = (12.0 * mean.sqrt()) as usize + 30;
+            let first = mode.saturating_sub(radius);
+            let mut pmf = vec![0.0; mode + radius - first + 1];
+            pmf[mode - first] = 1.0;
+            for k in mode + 1..=mode + radius {
+                pmf[k - first] = pmf[k - 1 - first] * mean / k as f64;
+            }
+            for k in (first..mode).rev() {
+                pmf[k - first] = pmf[k + 1 - first] * (k + 1) as f64 / mean;
+            }
+            let total: f64 = pmf.iter().sum();
+            let trials = 1_000_000;
+            let mut counts = vec![0u64; pmf.len()];
+            for _ in 0..trials {
+                counts[poisson(&mut rng, mean) as usize - first] += 1;
+            }
+            // consecutive outcomes are pooled until each bin expects at least 50 samples
+            let (mut stat, mut bins, mut obs, mut exp) = (0.0, 0, 0.0, 0.0);
+            let mut left = trials as f64;
+            for (&c, &p) in counts.iter().zip(&pmf) {
+                obs += c as f64;
+                exp += p / total * trials as f64;
+                if exp >= 50.0 && left - exp >= 50.0 {
+                    stat += (obs - exp) * (obs - exp) / exp;
+                    bins += 1;
+                    left -= exp;
+                    (obs, exp) = (0.0, 0.0);
+                }
+            }
+            stat += (obs - exp) * (obs - exp) / exp;
+            let df = bins as f64;
+            assert!(stat < df + 6.0 * (2.0 * df).sqrt() + 10.0, "mean {mean}: chi2 {stat}, df {df}");
+        }
+    }
+
+    #[test]
+    fn poisson_moments_up_to_the_largest_mean() {
+        let mut rng = SmallRng::seed_from_u64(32);
+        for &mean in &[1e8f64, 1e10, (1u64 << 40) as f64] {
+            let trials = 1_000_000;
+            let (mut s1, mut s2, mut s3) = (0.0, 0.0, 0.0);
+            for _ in 0..trials {
+                let z = (poisson(&mut rng, mean) as f64 - mean) / mean.sqrt();
+                s1 += z;
+                s2 += z * z;
+                s3 += z * z * z;
+            }
+            let t = trials as f64;
+            // for a standard normal, z, z^2 and z^3 have variances 1, 2 and 15; the skewness is tiny here
+            assert!((s1 / t).abs() < 5.0 / t.sqrt(), "mean {mean}: {}", s1 / t);
+            assert!((s2 / t - 1.0).abs() < 5.0 * (2.0 / t).sqrt(), "mean {mean}: second moment {}", s2 / t);
+            assert!((s3 / t).abs() < 5.0 * (15.0 / t).sqrt(), "mean {mean}: third moment {}", s3 / t);
+        }
+    }
+
+    #[test]
+    fn poisson_edge_cases() {
+        let mut rng = SmallRng::seed_from_u64(33);
+        assert_eq!(poisson(&mut rng, 0.0), 0);
+        assert_eq!(poisson(&mut rng, 5e-324), 0);
+    }
+
+    #[test]
+    fn beta_mean_and_variance() {
+        let mut rng = SmallRng::seed_from_u64(34);
+        for &(a, b) in &[(1u64, 1u64), (3, 1), (1, 4), (50, 7), (1_000_000, 300)] {
+            let n = 200_000;
+            let xs: Vec<f64> = (0..n).map(|_| beta(&mut rng, a, b)).collect();
+            let mean = xs.iter().sum::<f64>() / n as f64;
+            let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n as f64 - 1.0);
+            let (a, b) = (a as f64, b as f64);
+            let em = a / (a + b);
+            let ev = a * b / ((a + b) * (a + b) * (a + b + 1.0));
+            assert!(xs.iter().all(|x| (0.0..=1.0).contains(x)));
+            assert!((mean - em).abs() < 5.0 * (ev / n as f64).sqrt(), "a={a} b={b}: mean {mean} vs {em}");
+            assert!((var / ev - 1.0).abs() < 0.03, "a={a} b={b}: var {var} vs {ev}");
         }
     }
 

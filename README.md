@@ -359,7 +359,8 @@ lists the differences).
   number of exceptional attempts per batch that the batch-length controller aims for), `direct_threshold`
   (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
   `max_batch_length`, and `batch_length` (a fixed batch length, for testing); batch lengths are limited
-  to $2^{40}$.
+  to $2^{40}$. Experimental: `batch_by="time"` samples each batch by its duration instead of its number of
+  reactions, with `time_cap_margin` (default 3) setting how rarely such a batch is cut short.
 
 ## Examples and benchmarks
 
