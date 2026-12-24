@@ -295,17 +295,17 @@ class TestBatchBy(unittest.TestCase):
     """The option to sample batches by time."""
 
     def test_option(self) -> None:
-        """The default is by reactions; both options can be read and set, and bad values are rejected."""
+        """The default is by time; both options can be read and set, and bad values are rejected."""
         a, b = species("A B")
         sim = Simulation({a: 5}, [a >> b])
-        self.assertEqual(("reactions", 3.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
-        sim = Simulation({a: 5}, [a >> b], batch_by="time", time_cap_margin=2)
-        self.assertEqual(("time", 2.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        self.assertEqual(("time", 3.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        sim = Simulation({a: 5}, [a >> b], batch_by="reactions", time_cap_margin=2)
+        self.assertEqual(("reactions", 2.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
         restored = pickle.loads(pickle.dumps(sim))
-        self.assertEqual(("time", 2.0), (restored.simulator.batch_by, restored.simulator.time_cap_margin))
-        sim.simulator.batch_by = "reactions"
+        self.assertEqual(("reactions", 2.0), (restored.simulator.batch_by, restored.simulator.time_cap_margin))
+        sim.simulator.batch_by = "time"
         sim.simulator.time_cap_margin = -1.0
-        self.assertEqual(("reactions", -1.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        self.assertEqual(("time", -1.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
         with self.assertRaises(ValueError):
             Simulation({a: 5}, [a >> b], batch_by="attempts")  # type: ignore[arg-type]
         for margin in [math.nan, math.inf, 11, -11]:

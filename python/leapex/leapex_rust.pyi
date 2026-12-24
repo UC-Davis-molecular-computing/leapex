@@ -25,7 +25,7 @@ class LeapexSimulator:
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
-        batch_by: Literal["reactions", "time"] = "reactions",
+        batch_by: Literal["reactions", "time"] = "time",
         time_cap_margin: float = 3.0,
     ) -> None: ...
     def run(self, t_max: float, max_wallclock_time: float | None = None, stop_when_silent: bool = False) -> None:

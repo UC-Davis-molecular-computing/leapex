@@ -52,7 +52,7 @@ impl Default for Params {
             fixed_batch_length: None,
             small_multinomial_threshold: 16,
             direct_threshold: DEFAULT_DIRECT_THRESHOLD,
-            batch_by: BatchBy::Reactions,
+            batch_by: BatchBy::Time,
             time_cap_margin: DEFAULT_TIME_CAP_MARGIN,
         }
     }
@@ -911,8 +911,9 @@ mod tests {
         let p = (-t).exp();
         let mean = n as f64 * p;
         let var = n as f64 * p * (1.0 - p);
-        for fixed in [None, Some(1u64), Some(5), Some(40), Some(1000)] {
-            let params = Params { fixed_batch_length: fixed, ..Params::default() };
+        let lengths = [None, Some(1u64), Some(5), Some(40), Some(1000)];
+        for (batch_by, fixed) in [BatchBy::Reactions, BatchBy::Time].into_iter().flat_map(|b| lengths.map(|n| (b, n))) {
+            let params = Params { batch_by, fixed_batch_length: fixed, ..Params::default() };
             let mut sim = decay(n, params, 17);
             let trials = 20_000;
             let (mut s1, mut s2) = (0.0, 0.0);
@@ -926,8 +927,8 @@ mod tests {
             let m = s1 / trials as f64;
             let v = s2 / trials as f64 - m * m;
             let se = (var / trials as f64).sqrt();
-            assert!((m - mean).abs() < 5.0 * se, "{fixed:?}: mean {m} vs {mean}");
-            assert!((v / var - 1.0).abs() < 0.06, "{fixed:?}: var {v} vs {var}");
+            assert!((m - mean).abs() < 5.0 * se, "{batch_by:?} {fixed:?}: mean {m} vs {mean}");
+            assert!((v / var - 1.0).abs() < 0.06, "{batch_by:?} {fixed:?}: var {v} vs {var}");
         }
     }
 }

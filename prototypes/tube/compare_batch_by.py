@@ -1,4 +1,4 @@
-"""Compare leapex's two ways of sampling batches: by number of reactions (the default) and by time.
+"""Compare leapex's two ways of sampling batches: by number of reactions and by time (the default).
 
 For each CRN, size n and ``direct_threshold`` this runs both methods with several values of
 ``target_exceptions`` (and, by time, of ``time_cap_margin``), then times each method's fastest setting in fresh

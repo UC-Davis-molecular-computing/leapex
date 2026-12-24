@@ -127,7 +127,7 @@ class Simulation:
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
-        batch_by: Literal["reactions", "time"] = "reactions",
+        batch_by: Literal["reactions", "time"] = "time",
         time_cap_margin: float = 3.0,
     ) -> None:
         """
@@ -166,10 +166,10 @@ class Simulation:
                 Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
                 disables this (batches only). Defaults to 5.
 
-            batch_by: How each batch is sampled (experimental; both ways are exact, and they differ only
-                in speed). ``"reactions"``, the default, samples the number of reactions first (a
-                geometric variate, then an Erlang and a multinomial). ``"time"`` samples the duration
-                first (an exponential variate, then one Poisson per reaction), up to a time cap.
+            batch_by: How each batch is sampled (both ways are exact, and they differ only in speed).
+                ``"time"``, the default, samples the duration first (an exponential variate, then one
+                Poisson per reaction), up to a time cap. ``"reactions"`` samples the number of
+                reactions first (a geometric variate, then an Erlang and a multinomial).
 
             time_cap_margin: Tuning parameter for ``batch_by="time"`` (it never affects correctness),
                 between -10 and 10: the time cap is chosen so that a batch *overflows* (reaches ``N``

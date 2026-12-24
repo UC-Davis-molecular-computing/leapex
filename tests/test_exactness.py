@@ -5,20 +5,25 @@ distribution (closed form, or the CME solved by matrix exponential in :mod:`test
 chi-square goodness-of-fit test. Each CRN is simulated under several settings that exercise every
 branch of the batch algorithm:
 
-* the default (adaptive batch length, with Gillespie steps where batches would be short),
+With ``batch_by="reactions"``:
+
+* the adaptive batch length, with Gillespie steps where batches would be short,
 * the adaptive batch length with batches only,
 * a fixed batch length of 2 (mostly typical attempts, many exceptional ones),
 * a moderate fixed batch length (frequent exceptional attempts, some with no reaction),
 * a fixed batch length larger than the counts (lower bounds of zero, so every batch is a single
   exceptional attempt, which mostly executes no reaction and is followed by a Gillespie step),
 * a large ``target_exceptions`` (long adaptive batches that usually end early),
-* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch),
-* batches sampled by time (``batch_by="time"``), with adaptive and fixed batch lengths, and with a
-  ``time_cap_margin`` of 0 or less so that many batches overflow (reach ``N`` typical attempts).
+* a tiny ``target_exceptions`` (the controller's bound recomputation in almost every batch).
+
+With ``batch_by="time"``, the default:
+
+* the default settings, batches only, and fixed batch lengths, as above,
+* a ``time_cap_margin`` of 0 or less, so that many batches overflow (reach ``N`` typical attempts).
 
 All batches that straddle the observation time exercise the exact stopping rule. Each setting also
 asserts the work counters it is meant to exercise, so coverage cannot silently disappear. (At the small
-counts of most of these CRNs the default setting simulates with Gillespie steps only; the decay test
+counts of most of these CRNs the default settings simulate with Gillespie steps only; the decay test
 from n = 5000 switches between batches and Gillespie steps in both directions.)
 
 Seeds are fixed, so the tests are deterministic. A correct implementation fails a given check with
@@ -49,14 +54,14 @@ SAMPLES = 40_000
 
 # (label, Simulation keyword arguments)
 SETTINGS: list[tuple[str, dict[str, Any]]] = [
-    ("default", {}),  # adaptive N, switching to Gillespie steps when batches would be short
-    ("batches only", {"direct_threshold": 0}),  # adaptive N, never Gillespie steps
-    ("N=2", {"batch_length": 2}),
-    ("N=9", {"batch_length": 9}),
-    ("N=10000", {"batch_length": 10_000}),
-    ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
-    ("target=0.05", {"target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
-    ("time", {"batch_by": "time"}),
+    ("reactions", {"batch_by": "reactions"}),  # adaptive N, switching to Gillespie steps when batches would be short
+    ("batches only", {"batch_by": "reactions", "direct_threshold": 0}),  # adaptive N, never Gillespie steps
+    ("N=2", {"batch_by": "reactions", "batch_length": 2}),
+    ("N=9", {"batch_by": "reactions", "batch_length": 9}),
+    ("N=10000", {"batch_by": "reactions", "batch_length": 10_000}),
+    ("target=8", {"batch_by": "reactions", "target_exceptions": 8.0, "direct_threshold": 0}),
+    ("target=0.05", {"batch_by": "reactions", "target_exceptions": 0.05, "direct_threshold": 0}),  # forces bound recomputations
+    ("default", {}),  # by time
     ("time, batches only", {"batch_by": "time", "direct_threshold": 0}),
     ("time, N=3, z=0", {"batch_by": "time", "batch_length": 3, "time_cap_margin": 0}),
     ("time, N=2, z=-1", {"batch_by": "time", "batch_length": 2, "time_cap_margin": -1}),
@@ -162,16 +167,21 @@ class TestClosedForms(ExactnessTestCase):
             """A Simulation of the CRN under test, with the given Simulation keyword arguments."""
             return Simulation({a: n}, [a >> None], **kw)
 
-        settings = [("default", {}), ("batches only", {"direct_threshold": 0}), ("time", {"batch_by": "time"})]
+        settings = [
+            ("reactions", {"batch_by": "reactions"}),
+            ("batches only", {"batch_by": "reactions", "direct_threshold": 0}),
+            ("default", {}),
+        ]
         stats = self.check(
             "decay into direct mode", make, t, binomial_pmf(n, math.exp(-t)), lambda r: int(r[0]),
             samples=samples, settings=settings,
         )
-        default = stats[0]
-        self.assertGreater(default["batches"], samples)
-        # the initial ramp (N = 1, 2, 4) takes at most 3 blocks of 32 Gillespie steps per sample; more
-        # than that means the run switched back into direct mode after batching
-        self.assertGreater(default["direct_steps"], 96 * samples)
+        # the initial ramp takes at most 3 blocks of 32 Gillespie steps per sample (N = 1, 2, 4), or 4 when
+        # batches are sampled by time (N = 8 too); more than that means the run switched back into direct
+        # mode after batching
+        for counters, ramp_blocks in [(stats[0], 3), (stats[2], 4)]:
+            self.assertGreater(counters["batches"], samples)
+            self.assertGreater(counters["direct_steps"], 32 * ramp_blocks * samples)
 
     def test_birth_death(self) -> None:
         """0 -> A (rate k, zeroth order so scaled by volume), A -> 0 (rate mu), from A = 0:
@@ -198,10 +208,10 @@ class TestClosedForms(ExactnessTestCase):
 
         # one reaction at a time is slow here (~1e4 reactions per sample), so only batched settings
         settings = [
+            ("reactions", {"batch_by": "reactions"}),
+            ("N=200", {"batch_by": "reactions", "batch_length": 200}),
+            ("target=8", {"batch_by": "reactions", "target_exceptions": 8.0, "direct_threshold": 0}),
             ("default", {}),
-            ("N=200", {"batch_length": 200}),
-            ("target=8", {"target_exceptions": 8.0, "direct_threshold": 0}),
-            ("time", {"batch_by": "time"}),
             ("time, N=200, z=0", {"batch_by": "time", "batch_length": 200, "time_cap_margin": 0}),
         ]
         self.check("birth-death large", make, t, poisson_pmf(mean, 6000), lambda r: int(r[0]), settings=settings)
@@ -293,9 +303,10 @@ class TestExactStoppingTimes(unittest.TestCase):
         exact, _ = cme_distribution(rxns, sim.state_list, {m: 100}, t, sim.volume)
         for label, kwargs in [
             ("default", {}),
-            ("batches only", {"direct_threshold": 0}),
-            ("N=30", {"batch_length": 30}),
-            ("target=8", {"target_exceptions": 8, "direct_threshold": 0}),
+            ("reactions", {"batch_by": "reactions"}),
+            ("batches only", {"batch_by": "reactions", "direct_threshold": 0}),
+            ("N=30", {"batch_by": "reactions", "batch_length": 30}),
+            ("target=8", {"batch_by": "reactions", "target_exceptions": 8, "direct_threshold": 0}),
             ("time, batches only", {"batch_by": "time", "direct_threshold": 0}),
             ("time, N=30, z=0", {"batch_by": "time", "batch_length": 30, "time_cap_margin": 0}),
         ]:

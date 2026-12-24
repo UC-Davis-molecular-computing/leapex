@@ -21,6 +21,7 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 * [2. Propensity bounds over a batch](#2-propensity-bounds-over-a-batch)
 * [3. Attempts at rate $U$ (why it is exact)](#3-attempts-at-rate-u-why-it-is-exact)
 * [4. One batch](#4-one-batch)
+  * [Sampling a batch by time (the default)](#sampling-a-batch-by-time-the-default)
 * [5. Choosing $H$](#5-choosing-n)
   * [Gillespie steps where batches would be short](#gillespie-steps-where-batches-would-be-short)
 * [6. Numerics: why no extended precision is needed](#6-numerics-why-no-extended-precision-is-needed)
@@ -35,6 +36,11 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 * [References](#references)
 
 ## Overview
+
+*Two ways to sample a batch.* This overview and most of §4 describe batches sampled by their number of
+attempts (`batch_by="reactions"`), the original method and the simplest to explain. By default leapex samples the
+same attempts by time instead (`batch_by="time"`), which is cheaper per batch; the end of §4 describes it. The
+bounds, the exceptional attempt, the choice of $H$ and the exactness argument are shared.
 
 **Gillespie's algorithm, and why it is slow for large counts.** Gillespie's direct method simulates a
 CRN one reaction at a time. Each step computes every reaction's *propensity* (the rate at which that
@@ -392,6 +398,41 @@ from this one.
 
 No step anywhere rejects-and-retries or discards a sampled reaction.
 
+### Sampling a batch by time (the default)
+
+Everything above samples the number of attempts first and their duration second. The same attempts can be
+sampled in the other order. By Poisson thinning, the attempts of §3 consist of independent Poisson
+processes: typical attempts of each reaction $r$ at rate $l_r$, and exceptional attempts at rate $D$. So,
+with a time cap $\tau_{\max}$ chosen before the batch is sampled:
+
+```
+cap = min(τ_max, t_end - t)
+E   = Exponential(D)                        # time of the first exceptional attempt; infinity if D == 0
+τ   = min(E, cap)
+S_r = Poisson(l_r τ) for each r;  J = sum_r S_r
+if J >= H:                                  # overflow: attempt H happened before τ
+    S_1,...,S_m = Multinomial(H, l_1/L, ..., l_m/L);  x += sum_r S_r v_r
+    t += τ Beta(H, J - H + 1);  return
+x += sum_r S_r v_r;  t += τ
+if E < cap:  resolve the exceptional attempt at x, exactly as above
+```
+
+* **No overflow.** Before the first exceptional attempt every attempt is typical, and if $J \lt H$ then every
+  attempt up to time $\tau$, the exceptional one included, happens after at most $H-1$ reactions, inside
+  the box. If the batch ends at the cap, nothing happens at that moment, and by memorylessness the next batch
+  may start there. In particular $t_{\mathrm{end}}$ needs no special treatment.
+* **Overflow.** The bounds may be invalid after attempt $H$, so the batch ends there. The number of attempts
+  only grows, so $J \ge H$ is exactly the event that this happened by time $\tau$. (If $J = H$ the batch must
+  also stop at attempt $H$, not at $\tau$.) Given $J$ and $\tau$, the attempts are at $J$ independent
+  uniform times in $[0, \tau]$, so the $H$-th is at $\tau$ times a $\mathrm{Beta}(H, J-H+1)$ variate; and each
+  executes $r$ with probability $l_r/L$, independently of $J$ and of the times, so the reactions of the first $H$ are a fresh
+  multinomial sample. Everything after attempt $H$, the exceptional attempt included, is discarded.
+* **The cap.** Any cap that does not depend on the batch's own randomness is exact. Without one, about
+  $e^{-1}$ of the batches would overflow at $H\delta = 1$. leapex takes $\tau_{\max} = M/L$, where the expected number $M$
+  of typical attempts by the cap solves $M + z\sqrt{M} = H$ with $z = 3$ (`time_cap_margin`), so that about 0.1%
+  of long batches overflow. The price is slightly shorter batches: about 4% fewer reactions at
+  $H \approx 1000$.
+
 ## 5. Choosing $H$
 
 The trade-off: a longer batch can contain more reactions, but it needs a wider box, so $\delta$ grows
@@ -445,6 +486,10 @@ $\mathrm{E}[K] \ge \theta$. The decision depends only on the current configurati
 and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leapex runs
 the batch algorithm alone.
 
+For batches sampled by time the same rule uses their own expectation, which (ignoring overflows) is
+$(1-e^{-D\tau_{\max}})U/D$: an exceptional attempt comes before the cap with probability
+$1-e^{-D\tau_{\max}}$, and the expected duration is that probability divided by $D$.
+
 ## 6. Numerics: why no extended precision is needed
 
 *Cancellation* is the loss of accuracy when two nearly equal rounded numbers are subtracted: the leading
@@ -474,6 +519,9 @@ species. The other quantities are just as benign:
   cancellation); Erlang variates (gamma variates with integer shape) and exponential variates come from `rand_distr`
   (Marsaglia–Tsang, ziggurat).
 * Counts are exact 64-bit integers; propensities are `f64` and only need relative accuracy.
+* Poisson variates come from `rand_distr` (multiplication of uniforms for means below 12, Ahrens–Dieter
+  otherwise). Its error does not grow with the mean; the Rust tests compare it with the exact distribution up to
+  a mean of $10^6$, and its first three moments up to $2^{40}$.
 
 **Binomial variates.** `rand_distr` 0.5.1's binomial sampler (BINV, an inversion method, for $np \lt 10$;
 BTPE, a rejection method, otherwise) has two cancellations whose error grows like $n \cdot 2^{-54}$: BINV
@@ -683,7 +731,8 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
   distributions (closed forms, or the CME solved by a matrix exponential) by chi-square tests, for a dozen
   CRNs with first- to third-order reactions, reversible reactions, catalysts, null reactions and open
   systems, each under settings that force every branch: the default, batches only, fixed
-  $H \in \lbrace 2, 9, 10^4 \rbrace$, a large $c$, and the reference Gillespie method; also with many
+  $H$ from 2 to $10^4$, a large $c$, and margins $z \le 0$ that make overflows common, for both ways
+  of sampling a batch; also with many
   intermediate stops, and against rebop.
 * `scripts/mutation_test.py` builds variants of the batch step with deliberately introduced subtle bugs
   (an attempt rate 2% too high, bounds valid for one reaction too few, an off-by-one in the attempt
@@ -725,6 +774,7 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $J$, $S_r$ | number of typical attempts in the batch, $\min(G, H)$; how many of them execute reaction $r$ (multinomial) |
 | $t_{\mathrm{end}}$, $M$ | the time to stop at; the number of attempts before it when a batch straddles it (binomial) |
 | $K$ | number of real reactions in a batch |
+| $\tau_{\max}$, $z$ | the time cap of a batch sampled by time, and the margin that sets it (`time_cap_margin`, default 3) |
 | $y$ | $H\delta$, the expected number of exceptional attempts among $H$ attempts |
 | $c$ | the target for $y$ (`target_exceptions`, default 1) |
 | $\kappa$, $Q$ | $\delta \approx \kappa (H-1)$; $Q$ is the scale of the counts that matter, and $\kappa = O(1/Q)$ |

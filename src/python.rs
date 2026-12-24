@@ -65,7 +65,7 @@ impl LeapexSimulator {
         max_batch_length=None,
         batch_length=None,
         direct_threshold=DEFAULT_DIRECT_THRESHOLD,
-        batch_by="reactions",
+        batch_by="time",
         time_cap_margin=DEFAULT_TIME_CAP_MARGIN,
     ))]
     #[allow(clippy::too_many_arguments)]
