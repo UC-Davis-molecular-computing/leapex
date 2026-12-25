@@ -122,17 +122,20 @@ jobs:
     runs-on: ${{ matrix.platform.runner }}
     strategy:
       matrix:
-        # macOS hosted runners retire on GitHub's N-1 OS-version cadence: macos-13
-        # (Ventura) was retired 2025-12-04, which is why a macos-13 job now hangs
-        # unassigned. Pin to currently-supported macOS 15 and build BOTH Mac
-        # architectures — macos-15 (Apple Silicon / arm64) and macos-15-intel
-        # (Intel / x86_64) — so wheels cover essentially all Mac users. Intel hosted
-        # runners exist until ~Fall 2027; bump both labels when macOS 15 nears retirement.
+        # Build BOTH Mac architectures, so wheels cover essentially all Mac users. The runner's macOS
+        # version does not decide which Macs can use a wheel; deployment_target does.
+        # - Apple Silicon (arm64): macos-26, the newest hosted runner.
+        # - Intel (x86_64): deliberately still macos-15-intel. Its default Xcode (16.4) supports
+        #   deploying to macOS 10.13; Xcode 26 on macos-26-intel supports only macOS 11 and later.
+        #   GitHub removes the macOS 15 runners on 2027-11-29, with deprecation starting 2027-08-02
+        #   (actions/runner-images#15456). Before then, switch to macos-26-intel and raise its
+        #   deployment_target to "11.0", or drop the Intel wheel.
+        # A job whose runner label has been retired hangs in the queue, unassigned.
         platform:
           - runner: macos-15-intel
             target: x86_64
             deployment_target: "10.13"   # reach older Intel Macs (High Sierra, 2017+)
-          - runner: macos-15
+          - runner: macos-26
             target: aarch64
             deployment_target: "11.0"     # Apple Silicon floor (Big Sur); arm64 ignores lower
     steps:
