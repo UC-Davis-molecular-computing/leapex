@@ -14,6 +14,10 @@ simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/
 CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 [`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leapex with each of them.
 
+> **TODO:** Since version 0.3.0, leapex by default uses a different algorithm from the one most of this document
+> describes: it samples each batch by time rather than by number of reactions. For now it is covered only by
+> [a short section in §4](#sampling-a-batch-by-time-the-default); the full details are still to be written up.
+
 ## Contents
 
 * [Overview](#overview)

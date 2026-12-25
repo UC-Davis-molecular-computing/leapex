@@ -37,6 +37,9 @@ sim.history.plot()
 
 ## Performance
 
+> **TODO:** The timing data below is from leapex's older method (`batch_by="reactions"`), not the time-based
+> method that has been the default since version 0.3.0. It still needs to be remeasured and explained.
+
 leapex is compared with two other exact simulators, both with Rust cores and Python interfaces:
 
 * **[rebop](https://github.com/Armavica/rebop)**, a fast Rust implementation of Gillespie's direct
