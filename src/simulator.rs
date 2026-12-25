@@ -4,7 +4,18 @@ use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
 
 use crate::crn::{Crn, ReactionSpec};
-use crate::sampling::{binomial, categorical, erlang, exponential, geometric_capped, multinomial};
+use crate::sampling::{beta, binomial, categorical, erlang, exponential, geometric_capped, multinomial, poisson};
+
+/// How a batch is sampled. Both ways are exact and use the same propensity bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatchBy {
+    /// Sample the number of attempts (geometric), then their total duration (Erlang) and their
+    /// reactions (multinomial): [`Simulator::run_batch`].
+    Reactions,
+    /// Sample the duration (exponential, up to a time cap), then the number of typical attempts of
+    /// each reaction (independent Poissons): [`Simulator::run_timed_batch`].
+    Time,
+}
 
 /// Tuning parameters of the batched algorithm. None of them affects correctness.
 #[derive(Clone, Debug)]
@@ -24,6 +35,13 @@ pub struct Params {
     /// typical case when some relevant count is small). `0` disables direct-method steps, giving
     /// the batch algorithm alone. Ignored when `fixed_batch_length` is set.
     pub direct_threshold: f64,
+    /// Whether batches are sampled by number of reactions or by time.
+    pub batch_by: BatchBy,
+    /// Only for [`BatchBy::Time`]: the margin `z` in the time cap of a batch, which is chosen so that
+    /// the number of typical attempts by the cap, with mean `M`, reaches `N` only if it is `z`
+    /// standard deviations above its mean: `M + z sqrt(M) = N`. Larger values give shorter batches
+    /// that overflow (reach `N`) more rarely; zero or negative values make overflows common.
+    pub time_cap_margin: f64,
 }
 
 impl Default for Params {
@@ -34,6 +52,8 @@ impl Default for Params {
             fixed_batch_length: None,
             small_multinomial_threshold: 16,
             direct_threshold: DEFAULT_DIRECT_THRESHOLD,
+            batch_by: BatchBy::Time,
+            time_cap_margin: DEFAULT_TIME_CAP_MARGIN,
         }
     }
 }
@@ -52,6 +72,11 @@ const MAX_GROWTH: f64 = 2.0;
 /// Default for [`Params::direct_threshold`]: a batch costs about as much as this many Gillespie
 /// steps when it has few typical attempts (measured on the benchmark CRNs).
 pub const DEFAULT_DIRECT_THRESHOLD: f64 = 5.0;
+/// Default for [`Params::time_cap_margin`]: about 0.1% of long batches overflow.
+pub const DEFAULT_TIME_CAP_MARGIN: f64 = 3.0;
+/// Largest allowed absolute value of [`Params::time_cap_margin`]. A larger margin would only make
+/// batches uselessly short (or, if negative, sample many more attempts than the batch can use).
+const MAX_TIME_CAP_MARGIN: f64 = 10.0;
 /// In direct-method mode, the number of Gillespie steps between re-evaluations of the bounds.
 const DIRECT_BLOCK: u64 = 32;
 /// Leave direct-method mode only when the expected reactions per batch exceed the threshold by
@@ -81,12 +106,15 @@ pub struct Stats {
     pub bound_recomputations: u64,
     /// Sum over batches of the batch length bound `N` (for the mean `N`).
     pub batch_length_sum: u64,
+    /// Batches sampled by time whose typical attempts reached `N`, so that they ended at attempt `N`.
+    pub overflows: u64,
 }
 
 /// Outcome of a single batch or Gillespie step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
-    /// Time advanced and at least one reaction may have occurred; `time < t_end`.
+    /// Time advanced and at least one reaction may have occurred; `time < t_end` (or, by rounding in a
+    /// batch sampled by time, `time == t_end`).
     Progress,
     /// The simulation reached `t_end` exactly (`time == t_end`).
     ReachedEnd,
@@ -130,6 +158,7 @@ pub struct Simulator {
     diff: Vec<f64>,
     props: Vec<f64>,
     suffix: Vec<f64>,
+    counts: Vec<u64>,
     bound_l: f64,
     bound_d: f64,
 }
@@ -188,6 +217,7 @@ impl Simulator {
             diff: vec![0.0; m],
             props: vec![0.0; m],
             suffix: vec![0.0; m],
+            counts: vec![0; m],
             bound_l: 0.0,
             bound_d: 0.0,
         })
@@ -225,6 +255,12 @@ impl Simulator {
         }
         if !(params.target_exceptions.is_finite() && params.target_exceptions > 0.0) {
             return Err(format!("target_exceptions must be positive, got {}", params.target_exceptions));
+        }
+        if !(params.time_cap_margin.abs() <= MAX_TIME_CAP_MARGIN) {
+            return Err(format!(
+                "time_cap_margin must be between -{MAX_TIME_CAP_MARGIN} and {MAX_TIME_CAP_MARGIN}, got {}",
+                params.time_cap_margin
+            ));
         }
         if params.max_batch_length == 0 || params.max_batch_length > MAX_BATCH_LENGTH {
             return Err(format!(
@@ -414,17 +450,25 @@ impl Simulator {
             return self.direct_step(t_end);
         }
         let n = self.prepare_batch();
+        let by_time = self.params.batch_by == BatchBy::Time;
+        let duration_cap = if by_time { self.batch_duration_cap(n) } else { f64::INFINITY };
         if self.direct_steps_enabled() {
             let threshold = if self.direct_mode {
                 self.params.direct_threshold * DIRECT_HYSTERESIS
             } else {
                 self.params.direct_threshold
             };
-            // After prepare_batch, y = N delta <= RECOMPUTE_FACTOR * c (or N = 1), and
-            // E[K] ~ N (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
-            // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a batch.
-            let clearly_long = (n as f64) * self.min_yield_per_length >= threshold;
-            if !clearly_long && self.expected_batch_reactions(n) < threshold {
+            let too_short = if by_time {
+                // a batch executes at most N reactions (the estimate ignores overflows)
+                (n as f64) < threshold || self.timed_batch_is_shorter_than(threshold, duration_cap)
+            } else {
+                // After prepare_batch, y = N delta <= RECOMPUTE_FACTOR * c (or N = 1), and
+                // E[K] ~ N (1 - e^{-y}) / y is decreasing in y, so a long batch clearly beats the
+                // threshold; skip the exact (ln_1p + exp_m1) evaluation, which would cost ~10% of a batch.
+                let clearly_long = (n as f64) * self.min_yield_per_length >= threshold;
+                !clearly_long && self.expected_batch_reactions(n) < threshold
+            };
+            if too_short {
                 self.direct_mode = true;
                 self.direct_steps_left = DIRECT_BLOCK - 1;
                 return self.direct_step(t_end);
@@ -432,7 +476,11 @@ impl Simulator {
         }
         self.direct_mode = false;
         self.direct_steps_left = 0;
-        self.run_batch(n, t_end)
+        if by_time {
+            self.run_timed_batch(n, duration_cap, t_end)
+        } else {
+            self.run_batch(n, t_end)
+        }
     }
 
     /// A Gillespie step taken in direct-method mode (counted in `stats.direct_steps` if it
@@ -486,9 +534,113 @@ impl Simulator {
             return Step::Progress;
         }
 
-        // The exceptional attempt, in the configuration reached by the typical attempts' reactions.
+        self.exceptional_attempt(t_end)
+    }
+
+    /// The time cap `h` of a batch sampled by time, with the bounds currently stored: `h = M / L`, where
+    /// `M` solves `M + z sqrt(M) = n` for `z = time_cap_margin`. Typical attempts occur at rate `L`, so
+    /// `M` is their expected number by time `h`, and fewer than `n` occur by then unless their number is
+    /// `z` standard deviations above its mean. Infinite if there are no typical attempts (`L = 0`).
+    ///
+    /// Any cap chosen before the batch is sampled is exact.
+    #[inline]
+    fn batch_duration_cap(&self, n: u64) -> f64 {
+        if !(self.bound_l > 0.0) {
+            return f64::INFINITY;
+        }
+        let z = self.params.time_cap_margin;
+        let n = n as f64;
+        let root = (z * z + 4.0 * n).sqrt();
+        // sqrt(M) = (root - z) / 2, written without cancellation for z > 0
+        let sqrt_m = if z > 0.0 { 2.0 * n / (root + z) } else { 0.5 * (root - z) };
+        // finite even for a tiny L, so that l_r * h is a valid Poisson mean
+        (sqrt_m * sqrt_m / self.bound_l).min(f64::MAX)
+    }
+
+    /// Whether a batch sampled by time with cap `h` is expected to execute fewer than `threshold`
+    /// reactions, ignoring overflows. Typical attempts occur at rate `L` until time
+    /// `min(Exp(D), h)`, whose mean is `(1 - e^{-Dh}) / D`, and an exceptional attempt before `h`
+    /// (probability `1 - e^{-Dh}`) leads to one more reaction, so the expected number is
+    /// `(1 - e^{-Dh}) U / D = U h (1 - e^{-y}) / y` with `y = D h`.
+    #[inline]
+    fn timed_batch_is_shorter_than(&self, threshold: f64, h: f64) -> bool {
+        if !(self.bound_l > 0.0) {
+            return 1.0 < threshold; // the batch is a single exceptional attempt
+        }
+        let y = self.bound_d * h;
+        let attempts = (self.bound_l + self.bound_d) * h;
+        // (1 - e^{-y}) / y >= 1 / (1 + y), which settles long batches without computing exp_m1
+        if attempts >= threshold * (1.0 + y) {
+            return false;
+        }
+        let expected = if y > 0.0 { attempts * -(-y).exp_m1() / y } else { attempts };
+        expected < threshold
+    }
+
+    /// One batch sampled by time instead of by number of attempts, with batch length `n`, using the
+    /// bounds computed by [`Simulator::prepare_batch`] and the time cap `h` from
+    /// [`Simulator::batch_duration_cap`].
+    ///
+    /// Typical attempts of reaction `r` form a Poisson process of rate `l_r`, and exceptional attempts
+    /// an independent one of rate `D`. So up to the first exceptional attempt or the cap, whichever is
+    /// first, the numbers of typical attempts are independent Poissons. If their total reaches `n`
+    /// (an *overflow*), the bounds may be invalid after attempt `n`, so the batch ends there instead.
+    fn run_timed_batch(&mut self, n: u64, h: f64, t_end: f64) -> Step {
+        let d = self.bound_d;
+        if !(self.bound_l > 0.0) && self.is_silent() {
+            return Step::Silent;
+        }
+        self.stats.batches += 1;
+        self.stats.batch_length_sum = self.stats.batch_length_sum.saturating_add(n);
+
+        let remaining = t_end - self.time;
+        let cap = h.min(remaining);
+        let exception_time = if d > 0.0 { exponential(&mut self.rng, d) } else { f64::INFINITY };
+        let duration = exception_time.min(cap);
+        let mut total = 0;
+        for (count, &l) in self.counts.iter_mut().zip(&self.lower) {
+            *count = if l > 0.0 { poisson(&mut self.rng, l * duration) } else { 0 };
+            total += *count;
+        }
+
+        if total >= n {
+            // Overflow. Given the total, the typical attempts are at independent uniform times in
+            // [0, duration], and each executes r with probability l_r / L independently of the times and
+            // of the total. So attempt n is at time duration * Beta(n, total - n + 1), and the first n
+            // attempts' reactions are a fresh Multinomial(n, l / L) sample. Whatever would come after
+            // attempt n (including the exceptional attempt) is discarded.
+            self.stats.overflows += 1;
+            self.apply_typical(n);
+            let fraction = beta(&mut self.rng, n, total - n + 1);
+            self.time = (self.time + duration * fraction).min(t_end);
+            return Step::Progress;
+        }
+
+        self.stats.reactions += total;
+        self.stats.typical_reactions += total;
+        for (r, &count) in self.counts.iter().enumerate() {
+            if count > 0 {
+                self.crn.apply(r, &mut self.config, count);
+            }
+        }
+        if exception_time < cap {
+            self.time = (self.time + exception_time).min(t_end);
+            return self.exceptional_attempt(t_end);
+        }
+        if remaining <= h {
+            self.time = t_end;
+            return Step::ReachedEnd;
+        }
+        self.time = (self.time + h).min(t_end);
+        Step::Progress
+    }
+
+    /// The exceptional attempt that ends a batch, at the current time, in the configuration reached by
+    /// the typical attempts' reactions; if it executes no reaction, a Gillespie step follows.
+    #[inline]
+    fn exceptional_attempt(&mut self, t_end: f64) -> Step {
         self.stats.exceptional_attempts += 1;
-        let r = categorical(&mut self.rng, &self.diff, d);
+        let r = categorical(&mut self.rng, &self.diff, self.bound_d);
         let above_lower = self.crn.propensity_difference(r, &self.config, &self.lo);
         let v: f64 = self.rng.random();
         if v * self.diff[r] < above_lower {
@@ -619,6 +771,81 @@ mod tests {
         assert!((v / var - 1.0).abs() < 0.06, "var {v} vs {var}");
     }
 
+    fn timed(fixed: Option<u64>, margin: f64) -> Params {
+        Params {
+            batch_by: BatchBy::Time,
+            fixed_batch_length: fixed,
+            time_cap_margin: margin,
+            direct_threshold: 0.0,
+            ..Params::default()
+        }
+    }
+
+    #[test]
+    fn timed_batch_duration_cap_solves_its_equation() {
+        for z in [-10.0, -1.0, 0.0, 0.5, 3.0, 10.0] {
+            for n in [1u64, 7, 1000, MAX_BATCH_LENGTH] {
+                let mut sim = decay(1000, timed(None, z), 1);
+                sim.bound_l = 2.5;
+                let m = sim.batch_duration_cap(n) * 2.5;
+                assert!(((m + z * m.sqrt()) / n as f64 - 1.0).abs() < 1e-9, "z={z} n={n}: M={m}");
+            }
+        }
+        let mut sim = decay(1000, timed(None, 3.0), 1);
+        sim.bound_l = 0.0;
+        assert_eq!(sim.batch_duration_cap(5), f64::INFINITY);
+        sim.bound_l = 5e-324;
+        assert!(sim.batch_duration_cap(MAX_BATCH_LENGTH).is_finite());
+    }
+
+    #[test]
+    fn timed_batches_reach_the_end_time_and_silence() {
+        for params in [timed(None, 3.0), timed(None, 0.0), timed(Some(3), 0.0), timed(Some(1), 3.0), timed(Some(500), 3.0)] {
+            let mut sim = decay(200, params.clone(), 5);
+            assert_eq!(sim.run_steps(0.5, false, u64::MAX), RunStatus::Reached);
+            assert_eq!(sim.time, 0.5);
+            assert_eq!(sim.run_steps(f64::INFINITY, true, u64::MAX), RunStatus::Silent, "{params:?}");
+            assert_eq!(sim.config, vec![0]);
+            assert_eq!(sim.stats.reactions, 200);
+            assert!(sim.time.is_finite());
+        }
+        // a tiny rate, so that the time cap is close to the largest f64
+        let mut sim = Simulator::new(1, &[(vec![0], vec![], 1e-305)], vec![3], Some(1), timed(None, 3.0)).unwrap();
+        assert_eq!(sim.run_steps(f64::INFINITY, true, u64::MAX), RunStatus::Silent);
+        assert_eq!(sim.config, vec![0]);
+    }
+
+    /// At the default margin overflows are rare, and they are common at margin 0.
+    #[test]
+    fn timed_batches_overflow_as_often_as_intended() {
+        let fraction = |margin| {
+            let mut sim = decay(100_000_000, timed(None, margin), 6);
+            sim.run_steps(1.0, false, u64::MAX);
+            assert!(sim.stats.batches > 5_000);
+            sim.stats.overflows as f64 / sim.stats.batches as f64
+        };
+        assert!(fraction(3.0) < 0.005);
+        assert!(fraction(0.0) > 0.1);
+    }
+
+    /// The expected batch length that decides between batches and Gillespie steps matches the mean
+    /// number of reactions of the batches actually run.
+    #[test]
+    fn timed_batch_length_estimate_matches_batches() {
+        let mut sim = decay(100_000, timed(Some(300), 3.0), 8);
+        let trials = 50_000u64;
+        for _ in 0..trials {
+            sim.reset(vec![100_000], 0.0).unwrap();
+            sim.run_steps(f64::INFINITY, true, 1);
+        }
+        let mean = sim.stats.reactions as f64 / trials as f64;
+        sim.reset(vec![100_000], 0.0).unwrap();
+        let n = sim.prepare_batch();
+        let h = sim.batch_duration_cap(n);
+        assert!(sim.timed_batch_is_shorter_than(mean * 1.02, h), "mean {mean}");
+        assert!(!sim.timed_batch_is_shorter_than(mean * 0.98, h), "mean {mean}");
+    }
+
     #[test]
     fn rejects_batch_lengths_above_the_cap_and_nonfinite_times() {
         let too_long = Params { max_batch_length: MAX_BATCH_LENGTH + 1, ..Params::default() };
@@ -627,6 +854,9 @@ mod tests {
         assert!(Simulator::validate_params(&fixed).is_err());
         let ok = Params { fixed_batch_length: Some(MAX_BATCH_LENGTH), ..Params::default() };
         assert!(Simulator::validate_params(&ok).is_ok());
+        for bad in [f64::NAN, f64::INFINITY, 11.0, -11.0] {
+            assert!(Simulator::validate_params(&timed(None, bad)).is_err());
+        }
         let mut sim = decay(10, Params::default(), 1);
         assert!(sim.reset(vec![10], f64::NAN).is_err());
         assert!(sim.reset(vec![10], f64::NEG_INFINITY).is_err());
@@ -681,8 +911,9 @@ mod tests {
         let p = (-t).exp();
         let mean = n as f64 * p;
         let var = n as f64 * p * (1.0 - p);
-        for fixed in [None, Some(1u64), Some(5), Some(40), Some(1000)] {
-            let params = Params { fixed_batch_length: fixed, ..Params::default() };
+        let lengths = [None, Some(1u64), Some(5), Some(40), Some(1000)];
+        for (batch_by, fixed) in [BatchBy::Reactions, BatchBy::Time].into_iter().flat_map(|b| lengths.map(|n| (b, n))) {
+            let params = Params { batch_by, fixed_batch_length: fixed, ..Params::default() };
             let mut sim = decay(n, params, 17);
             let trials = 20_000;
             let (mut s1, mut s2) = (0.0, 0.0);
@@ -696,8 +927,8 @@ mod tests {
             let m = s1 / trials as f64;
             let v = s2 / trials as f64 - m * m;
             let se = (var / trials as f64).sqrt();
-            assert!((m - mean).abs() < 5.0 * se, "{fixed:?}: mean {m} vs {mean}");
-            assert!((v / var - 1.0).abs() < 0.06, "{fixed:?}: var {v} vs {var}");
+            assert!((m - mean).abs() < 5.0 * se, "{batch_by:?} {fixed:?}: mean {m} vs {mean}");
+            assert!((v / var - 1.0).abs() < 0.06, "{batch_by:?} {fixed:?}: var {v} vs {var}");
         }
     }
 }

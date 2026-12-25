@@ -291,6 +291,42 @@ class TestDirectMode(unittest.TestCase):
             sim.simulator.direct_threshold = -1.0
 
 
+class TestBatchBy(unittest.TestCase):
+    """The option to sample batches by time."""
+
+    def test_option(self) -> None:
+        """The default is by time; both options can be read and set, and bad values are rejected."""
+        a, b = species("A B")
+        sim = Simulation({a: 5}, [a >> b])
+        self.assertEqual(("time", 3.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        sim = Simulation({a: 5}, [a >> b], batch_by="reactions", time_cap_margin=2)
+        self.assertEqual(("reactions", 2.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        restored = pickle.loads(pickle.dumps(sim))
+        self.assertEqual(("reactions", 2.0), (restored.simulator.batch_by, restored.simulator.time_cap_margin))
+        sim.simulator.batch_by = "time"
+        sim.simulator.time_cap_margin = -1.0
+        self.assertEqual(("time", -1.0), (sim.simulator.batch_by, sim.simulator.time_cap_margin))
+        with self.assertRaises(ValueError):
+            Simulation({a: 5}, [a >> b], batch_by="attempts")  # type: ignore[arg-type]
+        for margin in [math.nan, math.inf, 11, -11]:
+            with self.assertRaises(ValueError):
+                Simulation({a: 5}, [a >> b], batch_by="time", time_cap_margin=margin)
+
+    def test_run(self) -> None:
+        """A run with history records exactly the scheduled times, and is reproducible."""
+        r, f = species("R F")
+        rxns = [r >> 2 * r, (r + f >> 2 * f).k(1), f >> None]
+        histories = []
+        for _ in range(2):
+            sim = Simulation({r: 5 * 10**5, f: 5 * 10**5}, rxns, seed=4, batch_by="time")
+            sim.run(2.0, 0.1, timer=False)
+            self.assertEqual(21, len(sim.history))
+            self.assertEqual(2.0, sim.time)
+            self.assertGreater(sim.stats["batches"], 0)
+            histories.append(sim.history)
+        pd.testing.assert_frame_equal(*histories)
+
+
 class TestNullReactions(unittest.TestCase):
     """Reactions that cannot change the configuration are dropped before simulation."""
     def test_null_reactions_ignored(self) -> None:

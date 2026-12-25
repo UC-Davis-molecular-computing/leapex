@@ -32,7 +32,7 @@ import math
 import numbers
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Any, Callable, Iterable, TypeAlias, cast
+from typing import Any, Callable, Iterable, Literal, TypeAlias, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -127,6 +127,8 @@ class Simulation:
         max_batch_length: int | None = None,
         batch_length: int | None = None,
         direct_threshold: float = 5.0,
+        batch_by: Literal["reactions", "time"] = "time",
+        time_cap_margin: float = 3.0,
     ) -> None:
         """
         Initialize a Simulation.
@@ -163,6 +165,17 @@ class Simulation:
                 a large share of the total propensity has a small count -- leapex simulates with
                 Gillespie direct-method steps instead, which are then cheaper per reaction. ``0``
                 disables this (batches only). Defaults to 5.
+
+            batch_by: How each batch is sampled (both ways are exact, and they differ only in speed).
+                ``"time"``, the default, samples the duration first (an exponential variate, then one
+                Poisson per reaction), up to a time cap. ``"reactions"`` samples the number of
+                reactions first (a geometric variate, then an Erlang and a multinomial).
+
+            time_cap_margin: Tuning parameter for ``batch_by="time"`` (it never affects correctness),
+                between -10 and 10: the time cap is chosen so that a batch *overflows* (reaches ``N``
+                typical attempts, which ends it early) only if their number is this many standard
+                deviations above its mean. Larger values make overflows rarer but batches shorter;
+                values of 0 or less make overflows common. Defaults to 3.
 
         Reactions with no net change (such as ``A -> A`` or ``A + B -> A + B``) or with rate constant 0
         cannot change the configuration, so they are not simulated (and not counted in
@@ -210,6 +223,8 @@ class Simulation:
             max_batch_length=max_batch_length,
             batch_length=batch_length,
             direct_threshold=direct_threshold,
+            batch_by=batch_by,
+            time_cap_margin=time_cap_margin,
         )
         self.initialize_simulator(init_array)
 
@@ -426,7 +441,8 @@ class Simulation:
         (in total, and by route: typical attempts, exceptional attempts, Gillespie steps after
         attempts with no reaction), and so on. ``typical_reactions`` counts the reactions of typical
         attempts, ``exceptional_attempts`` the exceptional attempts, and ``no_reaction_attempts``
-        the exceptional attempts that executed no reaction.
+        the exceptional attempts that executed no reaction. ``overflows`` counts the batches ended by
+        reaching ``N`` typical attempts with ``batch_by="time"`` (always 0 with ``"reactions"``).
         """
         return dict(self.simulator.stats())
 

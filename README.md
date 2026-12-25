@@ -278,16 +278,16 @@ $l_r/L$; otherwise it is *exceptional*, and its outcome (some reaction, or no re
 configuration. This is ordinary Poisson thinning, so it reproduces Gillespie kinetics exactly. Because
 the coin and the choice of reaction at a typical attempt do not depend on the configuration:
 
-* the number of typical attempts before the first exceptional attempt is **geometric**,
-* their reaction counts are **one multinomial** sample (their order never matters),
-* the elapsed time is **one Erlang** sample,
+* the time of the first exceptional attempt is **one exponential** sample,
+* the numbers of typical attempts of each reaction before it are **independent Poisson** samples (their
+  order never matters),
 * the single exceptional attempt is then resolved in the configuration where it occurs.
 
 A batch therefore costs $O(m)$ work for $m$ reaction channels however many reactions it contains, and
 with $H = \Theta(\sqrt Q)$, where $Q$ is the scale of the counts that matter, it contains
-$\Theta(\sqrt Q)$ of them. Stopping at an exact time (e.g. to
-record the history) needs no rejection sampling: given the time of the last attempt, the earlier attempts are
-uniformly distributed, so the number before the stopping time is binomial. When the counts that matter
+$\Theta(\sqrt Q)$ of them. (A batch also ends at a time cap, chosen so that it rarely reaches $H$ reactions
+first; if it does, it ends at the $H$-th.) Stopping at an exact time (e.g. to
+record the history) needs no rejection sampling: the batch is simply sampled up to that time. When the counts that matter
 are small, batches get short; once a batch would yield fewer than about 5 reactions, leapex takes ordinary
 Gillespie steps instead (also exact, and cheaper there), so it is never much slower than Gillespie.
 
@@ -358,7 +358,9 @@ lists the differences).
   number of exceptional attempts per batch that the batch-length controller aims for), `direct_threshold`
   (default 5: below this many expected reactions per batch, use Gillespie steps; 0 = batches only),
   `max_batch_length`, and `batch_length` (a fixed batch length, for testing); batch lengths are limited
-  to $2^{40}$.
+  to $2^{40}$. `batch_by="reactions"` samples each batch by its number of reactions (geometric, Erlang and
+  multinomial samples) instead of by its duration (`"time"`, the default), as leapex did when the run times
+  above were measured; `time_cap_margin` (default 3) sets how rarely a batch sampled by time reaches $H$.
 
 ## Examples and benchmarks
 
