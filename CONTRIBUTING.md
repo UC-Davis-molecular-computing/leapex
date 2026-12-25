@@ -128,21 +128,23 @@ The package is published as [`leapex`](https://pypi.org/project/leapex/) by
 macOS x86_64/arm64, Windows x86_64; one abi3 wheel per platform covers CPython 3.11+) and an sdist, and
 publishes them with PyPI Trusted Publishing, so no API token is stored anywhere.
 
-One-time setup:
+**To release a new version** (nothing needs to be done on the PyPI website):
 
-1. On PyPI, add a *pending publisher* for the project `leapex` (Account settings → Publishing): owner
-   `UC-Davis-molecular-computing`, repository `leapex`, workflow `build_and_publish.yml`, environment
-   `pypi`.
-2. On GitHub, create an environment named `pypi` (Settings → Environments); optionally require a
-   reviewer for it.
-
-Each release:
-
-1. Bump `version` in `Cargo.toml` (the only place the version is defined) and commit.
+1. Bump `version` in `Cargo.toml` (the only place the version is defined), run `cargo check` to update
+   `Cargo.lock`, and commit and push both.
 2. Optionally run the workflow by hand (Actions → Build and Publish Python Package → Run workflow): it
    builds and tests everything without publishing.
-3. Create a GitHub Release with a tag such as `v0.1.0`. Publishing the release runs the workflow, which
-   uploads to PyPI once every job has succeeded.
+3. Create a GitHub Release with a new tag matching the version, on the website or with
+   `gh release create v1.2.3 --target main --title v1.2.3 --generate-notes`. Publishing the release runs the
+   workflow, which uploads to PyPI once every job has succeeded. PyPI never accepts the same version twice.
+
+**Already done; do not repeat for a release.** This setup was needed once, before the first release. It would
+only need changing if the repository, the workflow file or the `pypi` environment were renamed or moved:
+
+* On PyPI, a trusted publisher for the project `leapex`
+  ([settings](https://pypi.org/manage/project/leapex/settings/publishing/)): owner
+  `UC-Davis-molecular-computing`, repository `leapex`, workflow `build_and_publish.yml`, environment `pypi`.
+* On GitHub, an environment named `pypi` (Settings → Environments).
 
 `maturin build --release` and `maturin sdist` build the same artifacts locally; `twine check dist/*`
 validates their metadata and README rendering.
