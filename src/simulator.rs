@@ -438,7 +438,7 @@ impl Simulator {
         });
     }
 
-    /// One step of the leapex method: a batch (ALGORITHM.md §4), or a Gillespie step when batches
+    /// One step of the leapex method: a batch (ALGORITHM.md §4, §11), or a Gillespie step when batches
     /// are expected to be so short that a Gillespie step per reaction is cheaper (ALGORITHM.md §5).
     ///
     /// The choice depends only on the current configuration and on earlier steps (never on
@@ -577,7 +577,7 @@ impl Simulator {
         expected < threshold
     }
 
-    /// One batch sampled by time instead of by number of attempts, with batch length `n`, using the
+    /// One batch sampled by time (ALGORITHM.md §11), not by number of attempts, with batch length `n`, using the
     /// bounds computed by [`Simulator::prepare_batch`] and the time cap `h` from
     /// [`Simulator::batch_duration_cap`].
     ///

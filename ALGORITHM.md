@@ -14,9 +14,11 @@ simulators for population protocols ([Berenbrink et al. 2020](https://arxiv.org/
 CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 [`batss`](https://github.com/UC-Davis-molecular-computing/batss)). §8 compares leapex with each of them.
 
-> **TODO:** Since version 0.3.0, leapex by default uses a different algorithm from the one most of this document
-> describes: it samples each batch by time rather than by number of reactions. For now it is covered only by
-> [a short section in §4](#sampling-a-batch-by-time-the-default); the full details are still to be written up.
+**Which method the package uses.** Since version 0.3.0, leapex by default samples each batch *by time*
+(`batch_by="time"`), as described in [§11](#11-sampling-batches-by-time-the-default-method). Sections 1-10 describe
+the original method, which samples each batch by its number of attempts (`batch_by="reactions"`). It is the easier one to explain
+first, and §11 builds on it: the two share the bounds, the exceptional attempt, the choice of batch
+length and most of the exactness argument.
 
 ## Contents
 
@@ -25,8 +27,7 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
 * [2. Propensity bounds over a batch](#2-propensity-bounds-over-a-batch)
 * [3. Attempts at rate $U$ (why it is exact)](#3-attempts-at-rate-u-why-it-is-exact)
 * [4. One batch](#4-one-batch)
-  * [Sampling a batch by time (the default)](#sampling-a-batch-by-time-the-default)
-* [5. Choosing $H$](#5-choosing-n)
+* [5. Choosing $H$](#5-choosing-h)
   * [Gillespie steps where batches would be short](#gillespie-steps-where-batches-would-be-short)
 * [6. Numerics: why no extended precision is needed](#6-numerics-why-no-extended-precision-is-needed)
 * [7. Complexity](#7-complexity)
@@ -36,15 +37,20 @@ CRNs ([Petrack & Doty 2027](https://arxiv.org/abs/2508.04079), implemented in
   * [batss](#batss)
 * [9. Possible extensions (exact, not implemented)](#9-possible-extensions-exact-not-implemented)
 * [10. How the implementation is verified](#10-how-the-implementation-is-verified)
+* [11. Sampling batches by time (the default method)](#11-sampling-batches-by-time-the-default-method)
+  * [The idea](#the-idea)
+  * [The algorithm](#the-algorithm)
+  * [Why it is exact](#why-it-is-exact)
+  * [Choosing the time cap](#choosing-the-time-cap)
+  * [What is shared with the original method](#what-is-shared-with-the-original-method)
+  * [Why it is faster](#why-it-is-faster)
 * [Notation and terms](#notation-and-terms)
 * [References](#references)
 
 ## Overview
 
-*Two ways to sample a batch.* This overview and most of §4 describe batches sampled by their number of
-attempts (`batch_by="reactions"`), the original method and the simplest to explain. By default leapex samples the
-same attempts by time instead (`batch_by="time"`), which is cheaper per batch; the end of §4 describes it. The
-bounds, the exceptional attempt, the choice of $H$ and the exactness argument are shared.
+This overview describes the original method, which samples each batch by its number of attempts. The package's
+default samples the same attempts by time instead; see [§11](#11-sampling-batches-by-time-the-default-method).
 
 **Gillespie's algorithm, and why it is slow for large counts.** Gillespie's direct method simulates a
 CRN one reaction at a time. Each step computes every reaction's *propensity* (the rate at which that
@@ -402,40 +408,8 @@ from this one.
 
 No step anywhere rejects-and-retries or discards a sampled reaction.
 
-### Sampling a batch by time (the default)
-
-Everything above samples the number of attempts first and their duration second. The same attempts can be
-sampled in the other order. By Poisson thinning, the attempts of §3 consist of independent Poisson
-processes: typical attempts of each reaction $r$ at rate $l_r$, and exceptional attempts at rate $D$. So,
-with a time cap $\tau_{\max}$ chosen before the batch is sampled:
-
-```
-cap = min(τ_max, t_end - t)
-E   = Exponential(D)                        # time of the first exceptional attempt; infinity if D == 0
-τ   = min(E, cap)
-S_r = Poisson(l_r τ) for each r;  J = sum_r S_r
-if J >= H:                                  # overflow: attempt H happened before τ
-    S_1,...,S_m = Multinomial(H, l_1/L, ..., l_m/L);  x += sum_r S_r v_r
-    t += τ Beta(H, J - H + 1);  return
-x += sum_r S_r v_r;  t += τ
-if E < cap:  resolve the exceptional attempt at x, exactly as above
-```
-
-* **No overflow.** Before the first exceptional attempt every attempt is typical, and if $J \lt H$ then every
-  attempt up to time $\tau$, the exceptional one included, happens after at most $H-1$ reactions, inside
-  the box. If the batch ends at the cap, nothing happens at that moment, and by memorylessness the next batch
-  may start there. In particular $t_{\mathrm{end}}$ needs no special treatment.
-* **Overflow.** The bounds may be invalid after attempt $H$, so the batch ends there. The number of attempts
-  only grows, so $J \ge H$ is exactly the event that this happened by time $\tau$. (If $J = H$ the batch must
-  also stop at attempt $H$, not at $\tau$.) Given $J$ and $\tau$, the attempts are at $J$ independent
-  uniform times in $[0, \tau]$, so the $H$-th is at $\tau$ times a $\mathrm{Beta}(H, J-H+1)$ variate; and each
-  executes $r$ with probability $l_r/L$, independently of $J$ and of the times, so the reactions of the first $H$ are a fresh
-  multinomial sample. Everything after attempt $H$, the exceptional attempt included, is discarded.
-* **The cap.** Any cap that does not depend on the batch's own randomness is exact. Without one, about
-  $e^{-1}$ of the batches would overflow at $H\delta = 1$. leapex takes $\tau_{\max} = M/L$, where the expected number $M$
-  of typical attempts by the cap solves $M + z\sqrt{M} = H$ with $z = 3$ (`time_cap_margin`), so that about 0.1%
-  of long batches overflow. The price is slightly shorter batches: about 4% fewer reactions at
-  $H \approx 1000$.
+The default method samples the same attempts in the other order, duration first: see
+[§11](#11-sampling-batches-by-time-the-default-method).
 
 ## 5. Choosing $H$
 
@@ -490,9 +464,7 @@ $\mathrm{E}[K] \ge \theta$. The decision depends only on the current configurati
 and both kinds of step are exact, so any mixture of them is exact. With `direct_threshold=0` leapex runs
 the batch algorithm alone.
 
-For batches sampled by time the same rule uses their own expectation, which (ignoring overflows) is
-$(1-e^{-D\tau_{\max}})U/D$: an exceptional attempt comes before the cap with probability
-$1-e^{-D\tau_{\max}}$, and the expected duration is that probability divided by $D$.
+Batches sampled by time follow the same rule with their own value of $\mathrm{E}[K]$ (§11).
 
 ## 6. Numerics: why no extended precision is needed
 
@@ -748,6 +720,184 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
   small cases (a CRN, a configuration and an $H$) with exact integers, and compared a separate
   transcription of §4-§5 with exact CME distributions over about $10^8$ sample paths, finding no discrepancy.
 
+## 11. Sampling batches by time (the default method)
+
+This is the method that leapex uses by default (`batch_by="time"`, since version 0.3.0). It keeps everything in
+§2 and §3: the box, the bounds $l_r$ and $u_r$, and the attempts, typical and exceptional. It differs from §4
+only in how the attempts of a batch are sampled:
+
+* §4 first samples *how many* attempts the batch contains, then how long they take.
+* Here we first sample *how long* the batch lasts, then how many attempts happen in that time.
+
+Both sample the same random process, so both are exact. They are not the same step by step, though: the two
+methods end their batches at different moments, so they give different trajectories from the same seed.
+
+### The idea
+
+By Poisson thinning (§3), attempts at rate $U$ whose labels are independent coin flips are the same thing as
+$m+1$ independent Poisson processes running side by side:
+
+* for each reaction $r$, the typical attempts that execute $r$, at rate $l_r$;
+* the exceptional attempts, at rate $D$.
+
+As in §4, a batch must end at its first exceptional attempt, whose outcome depends on the configuration. In
+this view, the time $E$ of that attempt is a single $\mathrm{Exponential}(D)$ sample. Until then only typical
+attempts happen. Their processes are independent of $E$, so in a time interval of length $\tau \le E$ the
+number that execute $r$ is a $\mathrm{Poisson}(l_r \tau)$ sample, independently for each $r$. These samples
+take the place of the geometric, Erlang and multinomial samples of §4.
+
+There is one complication. The bounds are valid only for the first $H$ attempts (§2), and a duration does not
+limit the number of attempts. Two things deal with this:
+
+* **A time cap.** Before sampling anything, leapex chooses a longest duration $\tau_{\max}$ that makes it
+  unlikely that $H$ typical attempts happen within the batch. A batch that reaches the cap simply ends there.
+* **Overflow.** If $H$ or more typical attempts are sampled anyway, the batch *overflows*, and leapex ends it
+  at attempt $H$, whose time it can still sample exactly.
+
+### The algorithm
+
+Given $\vec{x}^0$, time $t$, end time $t_{\mathrm{end}}$ and $H$ (with $P(\vec{x}^0) \gt 0$):
+
+```
+compute l, u (§2);  L = sum_r l_r,  D = sum_r (u_r - l_r)
+μ = the solution of μ + z sqrt(μ) = H       # expected number of typical attempts by the time cap
+τ_max = μ/L                                 # the time cap; infinity if L == 0
+cap = min(τ_max, t_end - t)
+E = infinity if D == 0 else Exponential(D)  # time of the first exceptional attempt, relative to t
+τ = min(E, cap)
+W_r = Poisson(l_r τ) for each r, independently
+W = sum_r W_r                               # typical attempts by time τ
+
+if W >= H:                                  # overflow: attempt H happened by time τ
+    S_1,...,S_m = Multinomial(H, l_1/L, ..., l_m/L);  x += sum_r S_r v_r
+    t += τ * Beta(H, W - H + 1)             # time of attempt H
+    return
+
+x += sum_r W_r v_r;  t += τ                 # W typical attempts, order irrelevant
+if E < cap:
+    resolve one exceptional attempt at the current x, exactly as in §4
+```
+
+A batch therefore ends in one of three ways: at an exceptional attempt, at the cap, or, rarely, at attempt $H$.
+
+**The example of the Overview, by time.** For $A \to \emptyset$ with 10,000 molecules and $H = 101$, the bounds
+are $L = 9900$ and $U = 10000$ as before, so $D = 100$. With the default $z = 3$, the cap is set so that
+$\mu \approx 75$ typical attempts are expected by then, at time $\tau_{\max} = \mu/L \approx 0.0076$. The first
+exceptional attempt comes at an $\mathrm{Exponential}(100)$ time, whose mean is 0.01, and comes before the cap
+with probability about 0.53. If it comes at time 0.004, for example, then the number of typical attempts before
+it is a $\mathrm{Poisson}(9900 \cdot 0.004) = \mathrm{Poisson}(39.6)$ sample. If that sample is 42, then
+$`\#A`$ drops by 42 to 9958, and the exceptional attempt executes the reaction with probability
+$(9958 - 9900)/100 = 0.58$. A batch overflows with probability about 0.001.
+
+### Why it is exact
+
+Think of the $m+1$ processes above as running until the batch ends. The batch ends at whichever comes first:
+the first exceptional attempt, the cap (or $t_{\mathrm{end}}$), or typical attempt $H$. That is a stopping
+time, decided only by what has happened so far, so by the argument of §4 the next batch may start afresh from
+there. It remains to check that the bounds are valid wherever they are used, and that the algorithm samples the
+end of the batch and the configuration at that moment with the right joint distribution.
+
+* **The bounds are valid wherever they are used.** If $W \lt H$, then every attempt up to time $\tau$,
+  including an exceptional one at time $\tau$, happens after at most $H-1$ reactions, so inside the box. If
+  $W \ge H$, only the first $H$ attempts are used, and attempt $H$ happens after $H-1$ reactions.
+* **Sampling beyond attempt $H$ is harmless.** Attempts after attempt $H$ may lie outside the box, where the
+  rates $l_r$ and $D$ no longer describe the CRN. The algorithm may sample such attempts, as if those rates
+  applied forever, just as §4 samples $G$ as if the coin's probabilities did. The true process and this
+  imagined one agree up to attempt $H$, and what the imagined one does later is discarded.
+* **$W \ge H$ is a complete test for overflow.** The number of attempts only grows with time, so $W \ge H$ at
+  time $\tau$ holds exactly when attempt $H$ happened by then. The case $W = H$ is an overflow too: after $H$
+  reactions the bounds may be invalid, so the batch must end at attempt $H$ and cannot continue to $\tau$.
+* **No overflow.** The counts $W_r$ are exactly the numbers of typical attempts by time $\tau$. If $\tau = E$,
+  the batch ends with an exceptional attempt, resolved as in §4. If $\tau$ is the cap, nothing happens at that
+  moment. By memorylessness, the wait for the next attempt starts afresh there, so a new batch may begin.
+* **Overflow: the time.** Given $\tau$ and $W$, the typical attempts happen at $W$ independent uniform times in
+  $[0, \tau]$ (as in fact 3 of §3). Attempt $H$ is the $H$-th smallest of them, and the $H$-th smallest of $W$
+  independent uniform samples from $[0, 1]$ has the $\mathrm{Beta}(H, W-H+1)$ distribution.
+* **Overflow: the reactions.** Given $\tau$, $W$ and the times of the attempts, each typical attempt still
+  executes $r$ with probability $l_r/L$, independently of the others. So the reactions of the first $H$ are a
+  $\mathrm{Multinomial}(H; l_1/L, \dots, l_m/L)$ sample. The individual counts $W_r$, which include later
+  attempts, have not been used for anything except their sum, so a new multinomial sample has the right
+  distribution. (Removing $W - H$ of the $W$ attempts uniformly at random would give the same distribution, at
+  a cost that grows with $W - H$.)
+* **Overflow: the exceptional attempt.** An exceptional attempt at time $E$ would come after attempt $H$, so it
+  is not part of this batch. It is discarded, and the next batch samples its own. This is exact because, by
+  memorylessness, knowing that no exceptional attempt came before attempt $H$ says nothing about how much later
+  one will come.
+* **Stopping at $t_{\mathrm{end}}$.** This needs no separate case. The time left is just another cap, and if
+  the batch reaches it the configuration is the one at $t_{\mathrm{end}}$. (§4 needs a binomial sample here,
+  because it learns that the batch passes $t_{\mathrm{end}}$ only after sampling its attempts.) After an
+  overflow the time is that of attempt $H$, which is before $t_{\mathrm{end}}$, so the simulation continues
+  from there.
+* **The cap does not bias anything.** It depends only on the bounds and on $t_{\mathrm{end}}$, never on the
+  batch's own random samples. Any such cap is exact; the choice affects only speed.
+
+### Choosing the time cap
+
+Without a cap, a batch would overflow whenever its first $H$ attempts are all typical, which at $H\delta = 1$
+happens to a fraction $e^{-1} \approx 0.37$ of batches. Each overflow costs an extra multinomial and a
+beta sample, so leapex chooses the cap to make overflows rare. By time $\tau_{\max} = \mu/L$ the number of
+typical attempts is a Poisson variable with mean $\mu$ and standard deviation $\sqrt{\mu}$. Requiring $H$ to be
+$z$ standard deviations above the mean gives
+
+```math
+\mu + z\sqrt{\mu} = H, \qquad \text{so} \qquad \sqrt{\mu} = \frac{\sqrt{z^2 + 4H} - z}{2} = \frac{2H}{\sqrt{z^2 + 4H} + z}.
+```
+
+The last form avoids cancellation when $z \gt 0$. The margin $z$ is the parameter `time_cap_margin`. With the
+default $z = 3$, about 0.1% of batches or fewer overflow when $H$ is at least 100 and $H\delta \approx 1$.
+
+The price is that a batch is expected to use only $\mu$ of its $H$ allowed attempts, so batches are a little
+shorter than those of §4. An exceptional attempt comes before the cap with probability $1-e^{-D\tau_{\max}}$,
+and the expected duration of a batch is that probability divided by $D$. Typical attempts happen at rate $L$,
+and a batch that ends at an exceptional attempt executes one more reaction, so (ignoring overflows and
+$t_{\mathrm{end}}$) the expected number of reactions in a batch is
+
+```math
+\mathrm{E}[K] = \left(1-e^{-D\tau_{\max}}\right)\left(\frac{L}{D} + 1\right) = \left(1-e^{-D\tau_{\max}}\right)\frac{U}{D}.
+```
+
+For the decay $A \to \emptyset$ with the same $H$ in both methods, that compares with §4 as follows:
+
+| molecules | $H$ | reactions per batch, §4 | reactions per batch, by time | ratio |
+|---:|---:|---:|---:|---:|
+| $10^4$ | 101 | 63.8 | 53.1 | 0.83 |
+| $10^6$ | 1,001 | 632.7 | 598.0 | 0.95 |
+| $10^8$ | 10,000 | 6,322 | 6,211 | 0.98 |
+
+The loss vanishes as the counts grow, because $\sqrt{\mu}$ becomes small compared with $\mu$.
+
+### What is shared with the original method
+
+* **The choice of $H$** (§5) is the same: the controller aims for $H\delta \approx c$. The best $H$ is slightly
+  larger here, because the cap falls short of $H$ attempts, but the optimum is flat.
+* **Switching to Gillespie steps** (§5) follows the same rule, with the value of $\mathrm{E}[K]$ above. leapex
+  takes Gillespie steps when it is below $\theta$ (or when $H$ itself is).
+* **The numerics** (§6) are the same, with Poisson and beta samples added. The beta sample is computed as
+  $X/(X+Y)$ from two Erlang samples $X$ and $Y$, with $H$ and $W-H+1$ terms.
+* **The complexity** (§7) is the same: $O(m)$ work per batch and $\Theta(\sqrt Q)$ reactions per batch.
+
+One guarantee is lost: a batch that ends at the cap can contain no reaction at all. That is exact, since time
+still advances, and it is common only when $H$ is very small, where leapex normally takes Gillespie steps.
+
+### Why it is faster
+
+Both methods sample about the same number of random variates per batch. For $m$ reactions, all with
+$l_r \gt 0$:
+
+| | variates per long batch, besides the exceptional attempt |
+|---|---|
+| by number of attempts (§4) | 1 geometric, 1 Erlang, $m-1$ binomials |
+| by time | 1 exponential, $m$ Poissons |
+
+The likely reason for the speedup is that the variates themselves are cheaper: a Poisson sample with a large
+mean needs less setup than a binomial one, and one exponential replaces a geometric and an Erlang. In
+preliminary timings on six CRNs with few reactions, batches sampled by time were enough cheaper to more than
+make up for being shorter.
+
+> **TODO:** Add careful benchmarks of the two methods, including CRNs with many reactions. There the original
+> method may do better when batches are short: its multinomial stops as soon as every attempt has been assigned
+> a reaction, whereas sampling by time always takes one Poisson sample for every reaction with $l_r \gt 0$.
+
 ## Notation and terms
 
 | symbol or term | meaning |
@@ -778,7 +928,11 @@ for CRNs with few-copy species that change rarely (genes, promoters, enzymes).
 | $J$, $S_r$ | number of typical attempts in the batch, $\min(G, H)$; how many of them execute reaction $r$ (multinomial) |
 | $t_{\mathrm{end}}$, $M$ | the time to stop at; the number of attempts before it when a batch straddles it (binomial) |
 | $K$ | number of real reactions in a batch |
-| $\tau_{\max}$, $z$ | the time cap of a batch sampled by time, and the margin that sets it (`time_cap_margin`, default 3) |
+| $\tau_{\max}$, $z$ | the time cap of a batch sampled by time (§11), and the margin that sets it (`time_cap_margin`, default 3) |
+| $\mu$ | $L\tau_{\max}$, the expected number of typical attempts by the time cap (§11) |
+| $E$, $\tau$ | in §11: time from the start of a batch to the first exceptional attempt, $\mathrm{Exponential}(D)$; the smaller of $E$, $\tau_{\max}$ and $t_{\mathrm{end}} - t$ |
+| $W_r$, $W$ | in §11: number of typical attempts by time $\tau$ that execute $r$, $\mathrm{Poisson}(l_r\tau)$; their sum over $r$ |
+| overflow | in §11: the event $W \ge H$; the batch then ends at attempt $H$ |
 | $y$ | $H\delta$, the expected number of exceptional attempts among $H$ attempts |
 | $c$ | the target for $y$ (`target_exceptions`, default 1) |
 | $\kappa$, $Q$ | $\delta \approx \kappa (H-1)$; $Q$ is the scale of the counts that matter, and $\kappa = O(1/Q)$ |
