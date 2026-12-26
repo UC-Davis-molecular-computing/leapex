@@ -37,3 +37,6 @@ benchmark/scratch/
 
 # Office lock files (e.g. ~$leapex-algorithm.pptx while the deck is open in PowerPoint)
 ~$*
+
+# explanatory documents (local only, not committed)
+/docs/
